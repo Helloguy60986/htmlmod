@@ -87,11 +87,31 @@ function explode(p,dmg,radius){
  const down=Walk.ray(p,add(p,[0,0,-40]));if(down.normal)mark(down,30);
  booms.push({p:[...p],t:.25,rays:Array.from({length:40},()=>unit([0,0,0].map(()=>Math.random()-.5)))});
 }
+// frag: small box, bounce and roll, grenade_impact on hard hits
+const NR=3;
+function flyFrag(s,dt){
+ s.life-=dt;s.v[2]-=600*dt;
+ if(Walk.inWater(s.p))s.v=s.v.map(v=>v*Math.max(0,1-3*dt));
+ let t=dt;
+ for(let i=0;i<4&&t>0;i++){
+  const tr=Walk.sweep(s.p,add(s.p,s.v,t),NR*2,NR,NR,s);
+  if(tr.solid){s.p[2]+=1;s.v=[0,0,0];break;}
+  s.p=tr.end;if(!tr.normal)break;
+  t*=1-tr.frac;
+  const n=tr.normal,into=dot(s.v,n),b=into<-60?1.45:1;
+  s.v=s.v.map((v,k)=>v-n[k]*into*b);
+  if(n[2]>.7){const f=Math.max(0,1-6*dt);s.v[0]*=f;s.v[1]*=f;if(Math.abs(s.v[2])<30)s.v[2]=0;}
+  if(-into>90)sound('weapons/grenade_impact1',.5);
+ }
+ // roll to a stop once it sits on the floor
+ const gr=Walk.sweep(s.p,add(s.p,[0,0,-3]),NR*2,NR,NR,s);
+ if(gr.normal&&gr.normal[2]>.7){s.v[2]=0;const f=Math.max(0,1-2*dt);s.v[0]*=f;s.v[1]*=f;}
+}
 function flyShots(dt){
  for(const s of shots){
   s.life-=dt;
-  if(s.type==='frag'||s.type==='smg')s.v[2]-=(s.type==='frag'?600:400)*dt;
-  if(s.type==='frag'&&Walk.inWater(s.p))s.v=s.v.map(v=>v*Math.max(0,1-3*dt));
+  if(s.type==='frag'){flyFrag(s,dt);continue;}
+  if(s.type==='smg')s.v[2]-=400*dt;
   if(s.type==='rocket'&&cur?.rocket){ // laser guided while the RPG is out
    const aim=Walk.ray(eye,add(eye,F,8192)).end;s.v=unit(add(unit(s.v),unit(sub(aim,s.p)),Math.min(1,6*dt))).map(x=>x*1500);}
   const to=add(s.p,s.v,dt);
