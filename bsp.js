@@ -35,12 +35,12 @@ function parseBSP(buf){
   for(let py=-1;py<=r.h;py++)for(let px=-1;px<=r.w;px++){
    const s=L.o+r.lo+4*(Math.min(r.h-1,Math.max(0,py))*r.w+Math.min(r.w-1,Math.max(0,px)));
    const m=Math.pow(2,d.getInt8(s+3))/255,t=((r.y+py)*AW+r.x+px)*4;
-   // stored at half brightness so the shader can overbright
-   // engine: linear -> gamma 2.2 -> /2 overbright, hue-preserving clamp
+   // half brightness, shader overbrights
+   // linear -> gamma2.2 -> /2, clamp keeps hue
    const g=[0,1,2].map(c=>Math.pow(d.getUint8(s+c)*m,1/2.2)*0.5),mx=Math.max(g[0],g[1],g[2],1);
    for(let c=0;c<3;c++)atlas[t+c]=Math.round(255*g[c]/mx);
    atlas[t+3]=255;}}
- // 3D skybox: bounds of the BSP area that holds sky_camera
+ // 3d skybox bounds, area with sky_camera
  const cam=ents.find(e=>e.classname==='sky_camera');let sky3d=null;
  if(cam){const N=lump(5),PL=lump(1),LF=lump(10),size=d.getInt32(8+10*16+8,true)===0?56:32,o0=vec(cam.origin);
   const area=l=>u16(LF.o+l*size+6)&0x1ff;

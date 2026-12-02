@@ -23,7 +23,7 @@ const forward=v=>[Math.cos(v.heading),Math.sin(v.heading),0];
 function step(v,dt){
  const {w,h,boat}=v.d,sweep=(a,b)=>Walk.sweep(a,b,h,w,w,v);
  const wet=Walk.inWater([v.p[0],v.p[1],v.p[2]+8]);
- // gravity, or the airboat rising to the water surface
+ // gravity, airboat floats up
  if(boat&&wet){v.vz=0;const up=sweep(v.p,[v.p[0],v.p[1],v.p[2]+Math.min(6,120*dt)]);if(!up.solid)v.p=up.end;}
  else if(!(boat&&Walk.inWater([v.p[0],v.p[1],v.p[2]+4]))){
   v.vz-=600*dt;const tr=sweep(v.p,[v.p[0],v.p[1],v.p[2]+v.vz*dt]);
@@ -32,13 +32,13 @@ function step(v,dt){
  const dir=forward(v),to=[v.p[0]+dir[0]*v.speed*dt,v.p[1]+dir[1]*v.speed*dt,v.p[2]];
  const tr=sweep(v.p,to);
  if(!tr.solid&&!tr.normal){v.p=tr.end;return;}
- // climb steps and slopes
+ // steps + slopes
  const up=sweep(v.p,[v.p[0],v.p[1],v.p[2]+20]).end,over=sweep(up,[to[0],to[1],up[2]]);
  if(!over.solid&&over.frac>tr.frac+.05){v.p=sweep(over.end,[over.end[0],over.end[1],over.end[2]-20]).end;return;}
  if(!tr.solid)v.p=tr.end;v.speed*=-.2;
 }
 const seat=v=>{const [side,back,up]=v.d.seat,f=forward(v);return [v.p[0]+f[0]*back-f[1]*side,v.p[1]+f[1]*back+f[0]*side,v.p[2]+up];};
-// moves the driven vehicle; returns the camera position and how far the view turned
+// drive, returns cam pos + how far it turned
 function drive(dt,keys){
  const v=car,d=v.d,k=c=>keys[c]?1:0,gas=k('KeyW')-k('KeyS');
  const wet=Walk.inWater([v.p[0],v.p[1],v.p[2]+4]),max=d.boat?(wet?d.max:220):(wet?150:d.max);
@@ -52,7 +52,7 @@ function drive(dt,keys){
  const pos=seat(v);Walk.place([v.p[0],v.p[1],v.p[2]+8]);
  return {pos,turn};
 }
-// E key: leave the vehicle, or enter the one nearby. Returns the new camera position and yaw.
+// E: exit, or enter nearest. returns cam pos + yaw
 function use(eye){
  if(car){
   const v=car,f=forward(v),side=[-f[1],f[0]];

@@ -4,16 +4,16 @@ const STEP=1/66,GRAV=600;
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],len=v=>Math.hypot(...v),dist=(a,b)=>len(sub(a,b));
 const unit=v=>{const l=len(v)||1;return v.map(c=>c/l);},dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
-// model-space bone matrices of one animation frame, moved into the world
+// bone matrices of one anim frame, world space
 function pose(m,seq,at,pos,yaw){
  const f=seq.frames[Math.max(0,Math.min(seq.frames.length-1,Math.round(at)))],c=Math.cos(yaw),s=Math.sin(yaw),
   root=[c,-s,0,pos[0],s,c,0,pos[1],0,0,1,pos[2]],w=[];
  m.bones.forEach((b,k)=>{w[k]=Crowbar.mul(b.parent<0?root:w[b.parent],Crowbar.matrix(f[k].q,f[k].p));});
  return w;
 }
-// orthonormal basis (as columns) from one or two directions
+// basis from 1-2 dirs
 function basis(a,b){const x=unit(a),z=unit(cross(x,b)),y=cross(z,x);return [x,y,z];}
-// rotation taking direction a to direction b, row-major 3x3
+// rot a->b, 3x3
 function between(a,b){
  a=unit(a);b=unit(b);const v=cross(a,b),c=Math.max(-.9999,dot(a,b)),k=1/(1+c),[x,y,z]=v;
  return [c+k*x*x,k*x*y-z,k*x*z+y,k*x*y+z,c+k*y*y,k*y*z-x,k*x*z-y,k*y*z+x,c+k*z*z];
@@ -22,7 +22,7 @@ const basisRot=(p,q)=>{const r=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)r.push
 function create(m,seq,at,pos,yaw,vel){
  const world=pose(m,seq,at,pos,yaw),at3=k=>[world[k][3],world[k][7],world[k][11]];
  const nodeOf=[],nodes=[];
- // bones far enough from their ancestor get a particle; the rest follow it rigidly
+ // far bones get a particle, rest follow rigid
  m.bones.forEach((b,k)=>{
   const p=at3(k),up=b.parent<0?-1:nodeOf[b.parent];
   if(up>=0&&dist(p,nodes[up].p)<4){nodeOf[k]=up;return;}
@@ -34,13 +34,13 @@ function create(m,seq,at,pos,yaw,vel){
  const links=[],link=(a,b,min=1,max=1)=>{const d=dist(nodes[a].p,nodes[b].p);if(d>.5)links.push([a,b,d*min,d*max]);};
  nodes.forEach((n,i)=>{
   if(n.up>=0){link(i,n.up);const g=nodes[n.up].up;if(g>=0)link(i,g,.75,1.5);}
-  // children of one joint stay rigid with each other (pelvis, chest)
+  // siblings stay rigid, pelvis/chest
   for(let a=0;a<n.kids.length;a++)for(let b=a+1;b<n.kids.length;b++)link(n.kids[a],n.kids[b],.92,1.08);
   if(n.up>=0&&n.kids.length>1)for(const k of n.kids)link(k,n.up,.9,1.1);
  });
  return {m,world,nodes,nodeOf,links,acc:0,still:0,age:0};
 }
-// push the joints near a point, e.g. where a bullet or crowbar struck
+// push joints near a hit point
 function impulse(r,point,vel,radius=24){
  for(const n of r.nodes){const k=Math.max(0,1-dist(n.p,point)/radius)+.15;n.o=n.o.map((v,i)=>v-vel[i]*k*STEP);}
  r.still=0;
@@ -50,7 +50,7 @@ function collide(n,from){
  if(tr.solid){n.p=[from[0],from[1],from[2]+.5];n.o=[...n.p];return;}
  if(!tr.normal)return;
  const nm=tr.normal,end=[tr.end[0],tr.end[1],tr.end[2]+2],rest=sub(n.p,end),into=dot(rest,nm),v=sub(n.p,n.o),vn=dot(v,nm);
- // slide along the surface with friction, no bounce
+ // slide w/ friction, no bounce
  const slid=end.map((x,i)=>x+(rest[i]-nm[i]*into)*.4),s=Walk.sweep([end[0],end[1],end[2]-2],[slid[0],slid[1],slid[2]-2],4,2,2,'all');
  n.p=[s.end[0],s.end[1],s.end[2]+2];
  n.o=n.p.map((x,i)=>x-(v[i]-nm[i]*vn)*.7);
@@ -59,7 +59,7 @@ function step(r){
  const before=r.nodes.map(n=>[...n.p]);
  for(const n of r.nodes){
   const v=sub(n.p,n.o),l=len(v),cap=l>40?40/l:1;n.o=[...n.p];
-  // in water: more drag and a slight upward pull, so bodies float
+  // water: more drag + slight lift, floats
   const wet=Walk.inWater(n.p),keep=wet?.94:.995;
   n.p=n.p.map((x,i)=>x+v[i]*keep*cap);n.p[2]-=GRAV*STEP*STEP*(wet?-.15:1);
  }
@@ -75,7 +75,7 @@ function update(r,dt){
  r.age+=dt;if(r.still>1)return;
  r.acc=Math.min(r.acc+dt,STEP*4);while(r.acc>=STEP){step(r);r.acc-=STEP;}
 }
-// skinning matrices for drawing (vertices come out in world space)
+// draw matrices, verts in world space
 function matrices(r){
  const rot=r.nodes.map(()=>null);
  r.nodes.forEach((n,i)=>{

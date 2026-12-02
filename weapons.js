@@ -18,7 +18,7 @@ const MODES=['Remover','Duplicator','No Gravity','Weld','Rope','Elastic','Color'
 const COLORS=[[1,.25,.25],[.3,1,.3],[.35,.5,1],[1,.9,.2],[1,.4,1],[.3,1,1]];
 let links=[],pending=null,shots=[],booms=[],tracers=[],fragDef=null;
 let mode=0,clip=null,beam=null,bolts=[],zoomed=false,screenTex;
-// tool gun screen showing the current mode
+// tool gun screen, current mode
 function screen(){
  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
  g.fillStyle='#123';g.fillRect(0,0,256,256);g.fillStyle='#fff';g.textAlign='center';g.font='bold 34px sans-serif';g.fillText(MODES[mode],128,138);
@@ -50,7 +50,7 @@ function useTool(button){
  }
 }
 const point=e=>e.c?add(e.c.p,e.o):e.o;
-// welded props move as one group and do not collide with each other
+// welds move together, no self collision
 function groups(){
  links=links.filter(l=>[l.a.c,l.b.c].every(c=>!c||crates.includes(c)));
  for(const c of crates)c.nocollide=null;
@@ -73,7 +73,7 @@ function solve(dt){
   else{const apart=dot(sub(vb,va),n);if(apart>0){if(wa)l.a.c.v=add(va,n,apart*wa/w);if(wb)l.b.c.v=add(vb,n,-apart*wb/w);}}
  }
 }
-// grenades, rockets and combine balls
+// grenades, rockets, combine balls
 function launch(type,speed){
  const v=F.map(x=>x*speed);if(type==='frag')v[2]+=100;
  shots.push({type,p:[...eye],v,life:type==='frag'?3:type==='ball'?4:6});
@@ -128,7 +128,7 @@ function bullets(count){
  }
  F=aim;
 }
-// crossbow bolts: fast projectiles that stick in walls
+// bolts: fast, stick in walls
 function flyBolts(dt){
  for(const b of bolts){
   if(b.stuck)continue;
@@ -139,7 +139,7 @@ function flyBolts(dt){
   for(const c of crates){let near=0,far=at;const {wx,wy,h}=c.def;
    for(let k=0;k<3;k++){const e=k?wy:wx,lo=c.p[k]-(k<2?e:0),hi=c.p[k]+(k<2?e:h),dk=d[k]||1e-9;let i=(lo-b.p[k])/dk,j=(hi-b.p[k])/dk;if(i>j)[i,j]=[j,i];near=Math.max(near,i);far=Math.min(far,j);}
    if(near<=far&&near<at){at=near;best=c;}}
-  // a range above 100 makes the NPC code treat this as a bullet
+  // range >100 = bullet for the npc code
   if(NPCs.shoot(b.p,d,best||tr.normal?at:Math.max(len,101),100)){b.life=0;sound('weapons/crossbow/hitbod1',.7);continue;}
   if(best){if(!best.frozen)best.v=add(best.v,d,500);b.life=0;sound('weapons/crossbow/hit1',.7);continue;}
   if(tr.normal){b.p=tr.end;b.dir=d;b.stuck=true;sound('weapons/crossbow/hit1',.7);continue;}
@@ -148,7 +148,7 @@ function flyBolts(dt){
  bolts=bolts.filter(b=>b.stuck||b.life>0).slice(-32);
 }
 const {parse,matrix,mul,euler}=Crowbar;
-// viewmodel bob (CalcViewModelBob), driven by horizontal speed
+// bob (CalcViewModelBob), from horiz speed
 let bobTime=0,bobSpeed=0;
 function bob(mats){
  const wave=period=>bobSpeed*.005*(.3+.7*Math.sin(bobTime/period*2*Math.PI));
@@ -168,7 +168,7 @@ async function sound(name,vol=1){
  if(!sounds.has(name))sounds.set(name,(async()=>{try{const get=index.get('sound/'+name+'.wav');if(!get)throw Error('missing sound/'+name+'.wav');const u=await get();return await audio.decodeAudioData(u.slice().buffer);}catch(e){console.warn('sound',name,e);return null;}})());
  const b=await sounds.get(name);if(!b)return;const s=audio.createBufferSource(),g=audio.createGain();g.gain.value=vol;s.buffer=b;s.connect(g);g.connect(audio.destination);s.start();
 }
-// adds sequences from $includemodel files, matching bones by name
+// pull seqs from $includemodel, match bones by name
 async function include(m,paths,want,seen){
  for(const path of paths){
   const name=norm(path).replace(/\.mdl$/,''),get=index.get(name+'.mdl');if(!get||seen.has(name))continue;seen.add(name);
@@ -191,7 +191,7 @@ async function model(name,cache,display,want){
  }
  m.meshes=m.meshes.filter(x=>x.tex);return m;
 }
-// bone matrices for a fractional frame of a sequence
+// frames are fractional here
 function skin(m,seq,at){
  const end=seq.frames.length-1,i=Math.min(end,Math.floor(at)),j=Math.min(end,i+1),w=at-i,world=[];
  return m.bones.map((b,k)=>{
@@ -221,14 +221,14 @@ function shaders(){
  linePrg=program('attribute vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}','uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}',['p'],['m','c']);
  dyn=gl.createBuffer();
 }
-// water density / object density, estimated from the model's surface material
+// densities guessed from surface material
 function buoyancy(surface='',path){
  const s=surface+' '+path;
  const density=/barrel|drum|canister|gascan|propane/.test(s)?500:/cardboard|paper|foam/.test(s)?300:/wood|plastic/.test(s)?600:
   /watermelon|flesh/.test(s)?900:/metal|concrete|rock|stone|brick|glass|porcelain|tile|engine|vehicle/.test(s)?2500:900;
  return Math.min(3,1000/density);
 }
-// loads (and caches) a prop model: path is e.g. models/props_junk/wood_crate001a
+// load + cache a prop, eg models/props_junk/wood_crate001a
 async function loadProp(path){
  if(defs.has(path))return defs.get(path);
  const m=await model(path,texCache);
@@ -241,7 +241,7 @@ async function loadProp(path){
  const def={buoy:buoyancy(m.surface,path),meshes:m.meshes,wx:Math.max(1,(max[0]-min[0])/2),wy:Math.max(1,(max[1]-min[1])/2),h:Math.max(1,max[2]-min[2])};
  defs.set(path,def);return def;
 }
-// every prop model in the game files that has all three model files
+// props with all 3 model files
 function buildProps(){
  props=[];
  for(const k of index.keys()){
@@ -335,7 +335,7 @@ function pickCrate(range){
  return best&&{crate:best,dist:at};
 }
 const centre=c=>[c.p[0],c.p[1],c.p[2]+c.def.h/2],rad=c=>Math.max(c.def.wx,c.def.wy);
-// each prop is a box the player and other props collide with (Walk.dyn)
+// props collide as boxes (Walk.dyn)
 function makeBox(c){return {owner:c,dyn:true,tri:false,stamp:0,ghost:false,min:[0,0,0],max:[0,0,0],planes:[[1,0,0,0],[-1,0,0,0],[0,1,0,0],[0,-1,0,0],[0,0,1,0],[0,0,-1,0]]};}
 function boxSync(c){const b=c.box,{wx,wy,h}=c.def,[x,y,z]=c.p;b.min=[x-wx,y-wy,z];b.max=[x+wx,y+wy,z+h];
  b.planes[0][3]=x+wx;b.planes[1][3]=wx-x;b.planes[2][3]=y+wy;b.planes[3][3]=wy-y;b.planes[4][3]=z+h;b.planes[5][3]=-z;b.ghost=c===held;}
@@ -407,7 +407,7 @@ function key(code){
  else if(code==='KeyF'){flash=!flash;sound('items/flashlight1');}
  else if(code==='KeyR'){if(cur?.type==='tool'){mode=(mode+1)%MODES.length;pending=null;screen();}else if(cur?.type==='phys')for(const c of crates)c.frozen=false;else reload();}
 }
-// returns true when the wheel was used by a weapon
+// true if a weapon ate the wheel
 function wheel(step,walking){
  if(shown)return true;
  if(held&&cur.type==='phys'){dist=Math.max(60,dist-step*40);return true;}
@@ -446,7 +446,7 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
   else if((cur.type==='gun'||cur.type==='melee')&&cool<=0&&(clicked||(left&&cur.auto))){clicked=false;attack();}
   else if((cur.bolt||cur.rocket||cur.frag)&&!cur.ammo&&cur.spare&&cool<=0){zoomed=false;reload();}
  }
- // walking into a prop pushes it (heavier = slower)
+ // push props by walking, heavier = slower
  if(alive&&dt>0&&!Vehicles.driving())for(const c of crates){
   if(c.frozen||c===held)continue;
   const {wx,wy,h}=c.def,dx=c.p[0]-at[0],dy=c.p[1]-at[1],ox=wx+19-Math.abs(dx),oy=wy+19-Math.abs(dy);

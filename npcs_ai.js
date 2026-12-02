@@ -1,12 +1,12 @@
-// GMod NPCs. Zombie and headcrab logic ported from Valve's Source SDK 2013
-// (npc_BaseZombie, npc_zombie, npc_fastzombie, npc_PoisonZombie, npc_headcrab). Dead NPCs ragdoll.
+// zombie/headcrab logic from valve's sdk 2013 (npc_BaseZombie, npc_zombie, npc_fastzombie,
+// npc_PoisonZombie, npc_headcrab). dead ones ragdoll
 const NPCs=(()=>{
 const S=(p,n,s=1)=>Array.from({length:n},(_,i)=>p+(i+s));
 const pick=a=>a&&a.length?a[Math.random()*a.length|0]:null;
 const rnd=(a,b)=>a+Math.random()*(b-a);
 const CAT='Zombies + Enemy Aliens';
 const hitp=S('npc/zombie/claw_strike',3);
-// yaw: MaxYawSpeed()*10 = degrees per second [standing, moving, attacking]
+// yaw speed*10 = deg/s [stand, move, attack]
 const D=[
  {id:'npc_antlion',name:'Antlion',kind:'melee',model:'models/antlion',hp:30,w:18,h:40,speed:250,reach:60,dmg:5,fov:-.2,yaw:[300,300,300],
   snd:{pain:S('npc/antlion/pain',2),atk:S('npc/antlion/attack_single',3),idle:S('npc/antlion/idle',5),die:S('npc/antlion/pain',2),hitp}},
@@ -27,7 +27,7 @@ const D=[
  {id:'npc_zombine',name:'Zombine',kind:'melee',zombie:true,model:'models/zombie/zombie_soldier',hp:100,w:13,h:72,speed:70,reach:55,dmg:10,fov:.2,yaw:[250,150,1200],crab:'npc_headcrab',swat:true,charge:true,
   snd:{pain:S('npc/zombine/zombine_pain',4),atk:S('npc/zombine/zombine_charge',2),idle:S('npc/zombine/zombine_idle',4),die:S('npc/zombine/zombine_die',2),alert:S('npc/zombine/zombine_alert',6),hitp}}
 ];
-// humans: dmg per shot, delay between shots (no dmg = unarmed)
+// human: dmg/shot, shot delay, no dmg = unarmed
 const human=(id,name,team,model,hp,dmg,delay,fire,snd)=>D.push({id,name,team,model,hp,dmg,delay,kind:'human',charge:true,w:13,h:72,speed:140,fov:0,yaw:[300,300,300],snd:{...snd,fire:fire?[fire]:[]}});
 const soldier={pain:S('npc/combine_soldier/pain',3),die:S('npc/combine_soldier/die',3)},cop={pain:S('npc/metropolice/pain',4),die:S('npc/metropolice/die',4)};
 const man={pain:S('vo/npc/male01/pain0',9),die:S('vo/npc/male01/pain0',9)},woman={pain:S('vo/npc/female01/pain0',9),die:S('vo/npc/female01/pain0',9)};
@@ -40,7 +40,7 @@ human('npc_barney','Barney','rebel','models/barney',100,5,.4,'weapons/pistol/pis
 human('npc_alyx','Alyx','rebel','models/alyx',100,5,.25,'weapons/pistol/pistol_fire2',woman);
 human('npc_kleiner','Dr. Kleiner','rebel','models/kleiner',60,0,1,null,man);
 human('npc_vortigaunt','Vortigaunt','rebel','models/vortigaunt',100,25,1.5,'npc/vort/attack_shoot',{pain:[],die:[]});
-// humans pick the nearest visible enemy, close in, then shoot
+// humans: nearest visible enemy, walk up, shoot
 function fight(n,dt,alive){
  const d=n.d,q=d.q,f=Walk.feet(),eye=[n.p[0],n.p[1],n.p[2]+64];
  n.senseT-=dt;
@@ -71,7 +71,7 @@ function fight(n,dt,alive){
  if(!t.o)Walk.hurt(d.dmg);
  else{t.o.hitPoint=centre(t.o);const v=to.map((x,k)=>x-from[k]),m=Math.hypot(...v)||1;hurt(t.o,d.dmg,v.map(x=>x/m),false);}
 }
-// vehicles run over whatever they hit at speed
+// vehicle runs stuff over at speed
 function ram(p,dir,speed){
  for(const n of [...list])if(Math.hypot(n.p[0]-p[0],n.p[1]-p[1])<n.d.w+70&&Math.abs(n.p[2]-p[2])<70&&(n.p[0]-p[0])*dir[0]+(n.p[1]-p[1])*dir[1]>0){
   n.hitPoint=centre(n);hurt(n,speed*.3,dir,false);}
@@ -89,7 +89,7 @@ function setAnim(n,s,loop){if(!s)return false;if(n.seq!==s||!loop){n.seq=s;n.tim
 function makeBox(n){return {owner:n,dyn:true,tri:false,stamp:0,ghost:false,min:[0,0,0],max:[0,0,0],planes:[[1,0,0,0],[-1,0,0,0],[0,1,0,0],[0,-1,0,0],[0,0,1,0],[0,0,-1,0]]};}
 function boxSync(n){const b=n.box,{w,h}=n.d,[x,y,z]=n.p;b.min=[x-w,y-w,z];b.max=[x+w,y+w,z+h];
  b.planes[0][3]=x+w;b.planes[1][3]=w-x;b.planes[2][3]=y+w;b.planes[3][3]=w-y;b.planes[4][3]=z+h;b.planes[5][3]=-z;}
-// ---- movement
+// movement
 function walkTo(n,vx,vy,dt){
  const {w,h}=n.d,p=n.p,to=[p[0]+vx*dt,p[1]+vy*dt,p[2]],tr=Walk.sweep(p,to,h,w,w,n);
  if(tr.solid)return;
@@ -110,20 +110,20 @@ const yawTo=(n,t)=>Math.atan2(t[1]-n.p[1],t[0]-n.p[0]);
 const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
 function turn(n,yaw,degrees,dt){const r=degrees*Math.PI/180*dt;n.yaw+=Math.max(-r,Math.min(r,angle(yaw-n.yaw)));}
 const facing=(n,t)=>Math.cos(angle(yawTo(n,t)-n.yaw));
-// is the straight path in a direction open (allowing a step up)?
+// path clear that way? step up ok
 function open(n,yaw,reach){
  const {w,h}=n.d,a=[n.p[0],n.p[1],n.p[2]+18];
  const tr=Walk.sweep(a,[a[0]+Math.cos(yaw)*reach,a[1]+Math.sin(yaw)*reach,a[2]],h-18,w,w,n);
  return !tr.solid&&!tr.normal;
 }
-// move toward a goal, steering around obstacles (stands in for the engine's node graph)
+// walk to goal, dodge obstacles, no node graph
 function moveTo(n,goal,dt){
  const d=n.d,dx=goal[0]-n.p[0],dy=goal[1]-n.p[1],dist=Math.hypot(dx,dy);
  if(dist<24)return true;
  const q=d.q,run=d.kind==='fast'||d.speed>150||(d.charge&&n.charging);
  const seq=run?q.run[0]||q.walk[0]:q.walk[n.gait%(q.walk.length||1)]||q.run[0];
  setAnim(n,seq,true);
- // speed comes from the animation's own movement, as in Source
+ // speed comes from the anim root motion
  const speed=seq&&seq.speed>5?seq.speed:d.speed;
  let yaw=Math.atan2(dy,dx);const reach=Math.min(dist,d.w+36);
  n.steerT-=dt;
@@ -138,21 +138,21 @@ function moveTo(n,goal,dt){
  if(n.stuck>1){n.side*=-1;n.stuck=0;n.steerT=0;return n.state!=='combat';}
  return false;
 }
-// ---- damage to the player
+// player damage
 function bite(n,dmg){
  const hp=Walk.health();if(hp<=0)return;
  if(n.d.poison){ // takes the player down to 1 health, which then heals back
   const first=Math.min(dmg,hp-1);Walk.hurt(first);if(hp-first>1)Walk.hurt(hp-first-1);poison+=hp-1;poisonT=3;
  }else Walk.hurt(dmg);
 }
-// ClawAttack(): a hull the size of the zombie swept forward by the claw range
+// ClawAttack: zombie sized hull swept fwd
 function claw(n,dmg,range){
  const f=Walk.feet(),dist=Math.hypot(f[0]-n.p[0],f[1]-n.p[1]),dz=Math.abs(f[2]-n.p[2]);
  const hit=Walk.health()>0&&dist<range+n.d.w+16&&dz<70&&facing(n,f)>.5&&!Walk.ray(centre(n),[f[0],f[1],f[2]+36]).normal;
  if(hit){bite(n,dmg);say(n,'hitp');}else say(n,'miss');
  return hit;
 }
-// velocity needed to jump at a point (CBaseHeadcrab::JumpAttack / CFastZombie::LeapAttack)
+// launch vel to hit a point, Jump/LeapAttack
 function jumpVel(from,to,maxSpeed,extra){
  let h=Math.max(16,Math.min(120,to[2]-from[2]));const add=extra&&h<32?8:0;h+=add;
  const vz=Math.sqrt(1200*h),t=vz/600+Math.sqrt(2*add/600),v=[(to[0]-from[0])/t,(to[1]-from[1])/t,vz];
@@ -168,7 +168,7 @@ function flying(n,dt,alive){
  }
  if(n.ground&&n.airT>.1){n.air=false;n.vx=n.vy=0;n.task=null;if(d.kind==='crab')n.nextRange=n.clock+(n.touched?1:1.2);}
 }
-// ---- attacks played from an animation; hits fire on the model's own animation events
+// attacks driven by anims, hits fire on anim events
 function startTask(n,kind,seq,fallback){
  if(!setAnim(n,seq,false))return false;
  n.task={kind,dur:len(seq),fallback:fallback.map(([c,e])=>({cycle:c,name:e})),fired:new Set()};return true;
@@ -203,13 +203,13 @@ function runTask(n,dt,alive){
   say(n,'atk');const v=jumpVel(n.p,[f[0],f[1],f[2]+36],1000,false);leap(n,v);n.nextRange=n.clock+2;
   setAnim(n,n.d.q.strike[0]||n.d.q.leap[0],true);return;
  }
- // fast zombie melee: swipe, swipe, frenzy, then a big slash if still in reach
+ // fast zombie: swipe, swipe, frenzy, then big slash if in reach
  if(n.combo.length){const next=n.combo.shift();
   if(next==='slash'&&!canMelee(n,f))return;
   startTask(n,'melee',n.d.q[next][0]||pick(n.d.q.atk),next==='frenzy'?[[2,'none']]:[[.4,'AE_ZOMBIE_ATTACK_RIGHT']]);}
 }
 const canMelee=(n,f)=>Math.hypot(f[0]-n.p[0],f[1]-n.p[1])<=n.d.reach+n.d.w&&Math.abs(f[2]-n.p[2])<70&&facing(n,f)>=.7;
-// FindNearestPhysicsObject(): a light, resting prop between the zombie and the player
+// FindNearestPhysicsObject: light prop in between
 function findProp(n,f){
  const dist=Math.hypot(f[0]-n.p[0],f[1]-n.p[1]);if(dist>1000)return null;
  let best=null,at=Math.min(dist,240);
@@ -239,7 +239,7 @@ function think(n,dt,alive){
  fall(n,dt);
  if(d.team){fight(n,dt,alive);return;}
  const f=Walk.feet(),dist=Math.hypot(f[0]-n.p[0],f[1]-n.p[1]),dz=Math.abs(f[2]-n.p[2]);
- // senses: view cone and line of sight, checked ten times a second
+ // senses: cone + los, 10x a sec
  n.senseT-=dt;
  if(n.senseT<=0){n.senseT=.1;
   n.see=alive&&dist<2048&&(facing(n,f)>d.fov||(n.state==='combat'&&dist<512))&&!Walk.ray([n.p[0],n.p[1],n.p[2]+d.h*.85],[f[0],f[1],f[2]+64]).normal;}
@@ -278,7 +278,7 @@ function think(n,dt,alive){
   }
  }
  if(d.charge&&!n.charging&&n.see&&dist<400&&Math.random()<dt*.15){n.charging=true;say(n,'atk');}
- // chase; after losing sight, go to the last known position, then wander
+ // chase, then last known pos, then wander
  const goal=n.see||n.lostT<1.5?f:n.lkp;
  if(dist>d.w+20||!n.see){
   n.moving=true;
@@ -286,7 +286,7 @@ function think(n,dt,alive){
   if(n.lostT>15){n.state='alert';n.goal=null;n.charging=false;}
  }else{n.moving=false;turn(n,yawTo(n,f),d.yaw[0],dt);setAnim(n,q.idle[0],true);}
 }
-// ---- damage and death
+// damage + death
 function die(n,dir,force){
  const i=list.indexOf(n);if(i<0)return;list.splice(i,1);n.dead=true;say(n,'die');
  const s=n.seq||n.d.q.idle[0]||n.d.m.seqs[0],last=s.frames.length-1;
@@ -302,7 +302,7 @@ function hurt(n,dmg,dir,bullet){
  n.hp-=dmg;
  if(n.state!=='combat'){n.state='combat';n.lkp=[...Walk.feet()];n.lostT=0;n.goal=null;}
  if(n.hp<=0){
-  // ShouldReleaseHeadcrab(): a body shot frees the crab alive, a hard head shot kills it
+  // ShouldReleaseHeadcrab: body shot frees it, hard headshot kills
   const spot=[n.p[0],n.p[1],n.p[2]+d.h-16];
   if(d.crab&&bullet&&(!head||dmg/d.hp>.25))create(d.crab,spot,n.yaw).then(c=>{
    if(!c)return;c.nextRange=c.clock+1;c.state='combat';c.lkp=[...Walk.feet()];
@@ -316,7 +316,7 @@ function hurt(n,dmg,dir,bullet){
 }
 const VS='attribute vec3 p,n;attribute vec2 u;uniform mat4 m;uniform vec3 o;uniform vec2 r;varying vec2 vu;varying float l;void main(){vec3 q=vec3(p.x*r.x-p.y*r.y,p.x*r.y+p.y*r.x,p.z),k=vec3(n.x*r.x-n.y*r.y,n.x*r.y+n.y*r.x,n.z);vu=u;l=.55+.6*max(dot(normalize(k),normalize(vec3(-.4,.3,.85))),0.);gl_Position=m*vec4(q+o,1.);}';
 const FS='uniform sampler2D d;uniform float test;varying vec2 vu;varying float l;void main(){vec4 c=texture2D(d,vu);if(test>.5&&c.a<.5)discard;gl_FragColor=vec4(c.rgb*l,1.);}';
-// swatted props hurt on impact
+// swatted props hurt on hit
 function thrown(){
  const f=Walk.feet();
  for(const c of E().crates){const t=c.thrown;if(!t)continue;
@@ -349,7 +349,7 @@ function frame(dt,m,alive){
  }
  for(const r of dolls)draw(r.d,Ragdoll.matrices(r),[0,0,0],0);
 }
-// ray against every living NPC (and ragdoll); returns true on a hit
+// ray live npcs + ragdolls, true on hit
 function shoot(eye,dir,max,dmg){
  let best=null,at=max;
  for(const n of list){const w=n.d.w*1.1;let near=0,far=at;
@@ -362,14 +362,14 @@ function shoot(eye,dir,max,dmg){
   if(t>0&&t<max&&Math.hypot(...v.map((x,k)=>x-dir[k]*t))<10){Ragdoll.impulse(r,j.p,dir.map(x=>x*250),16);return true;}}
  return false;
 }
-// explosion: damage falls off with distance, walls block it
+// explosion falloff, walls block
 function blast(p,dmg,radius){
  for(const r of dolls){const v=r.nodes[0].p.map((x,k)=>x-p[k]),l=Math.hypot(...v)||1;if(l<radius)Ragdoll.impulse(r,p,v.map(x=>x/l*400),radius);}
  for(const n of [...list]){const c=centre(n),v=c.map((x,k)=>x-p[k]),l=Math.hypot(...v)||1;
   if(l>=radius||Walk.ray(p,c).normal)continue;
   n.hitPoint=c;hurt(n,dmg*(1-l/radius),v.map(x=>x/l),false);}
 }
-// tool gun remover: deletes the nearest NPC along a ray
+// remover: delete npc on ray
 function remove(eye,dir,max){
  let best=-1,at=max;
  list.forEach((n,i)=>{const w=n.d.w*1.1;let near=0,far=at;

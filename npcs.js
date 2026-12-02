@@ -121,7 +121,7 @@ function frame(dt,m,alive){
    gl.drawArrays(gl.TRIANGLES,0,mesh.verts.length);}
  }
 }
-// ray against every living NPC; returns true on a hit
+// ray all live npcs, true on hit
 function shoot(eye,dir,max,dmg){
  let best=null,at=max;
  for(const n of list){if(n.dead)continue;const w=n.d.w*1.1;let near=0,far=at;

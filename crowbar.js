@@ -7,9 +7,9 @@ function matrix([x,y,z,w],p){return [1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),p[0],
 function mul(a,b){const m=[];for(let r=0;r<3;r++)for(let c=0;c<4;c++)m.push(a[r*4]*b[c]+a[r*4+1]*b[4+c]+a[r*4+2]*b[8+c]+(c===3?a[r*4+3]:0));return m;}
 function euler(x,y,z){const sr=Math.sin(x/2),cr=Math.cos(x/2),sp=Math.sin(y/2),cp=Math.cos(y/2),sy=Math.sin(z/2),cy=Math.cos(z/2);
  return [sr*cp*cy-cr*sp*sy,cr*sp*cy+sr*cp*sy,cr*cp*sy-sr*sp*cy,cr*cp*cy+sr*sp*sy];}
-// ---- model parsing
+// model parsing
 const view=u=>new DataView(u.buffer,u.byteOffset,u.byteLength);
-// want(act,name): only decode matching sequences (used for shared animation models)
+// want(act,name): only decode that seq, shared anim models
 function parse(mdl,vvd,vtx,ani,want){
  const d=view(mdl),i32=o=>d.getInt32(o,true),i16=o=>d.getInt16(o,true),u16=o=>d.getUint16(o,true),f=o=>d.getFloat32(o,true),v3=o=>[f(o),f(o+4),f(o+8)];
  const str=o=>{let s='';while(mdl[o])s+=String.fromCharCode(mdl[o++]);return s;};
@@ -48,9 +48,9 @@ function parse(mdl,vvd,vtx,ani,want){
  const seqs=[];
  for(let i=0;i<i32(188);i++){const o=i32(192)+i*212;
   if(want&&!want(str(o+i32(o+8)),str(o+i32(o+4)).toLowerCase()))continue;
-  // blended sequences (walk directions, aim grids): use the middle one
+  // blend seqs (walk/aim grids), take middle
   const g=i32(o+68),mid=want?(g>>1)+(i32(o+72)>>1)*g:0,a=i32(184)+i16(o+i32(o+60)+mid*2)*100,n=i32(a+16);
-  // animation events (cycle + name) and the ground speed built into the animation
+  // anim events (cycle, name) + ground speed baked in
   const events=Array.from({length:i32(o+24)},(_,k)=>{const e=o+i32(o+28)+k*80;return {cycle:f(e),name:i32(e+76)?str(e+i32(e+76)):''};});
   const moves=i32(a+20),speed=moves&&n>1?Math.hypot(...v3(a+i32(a+24)+(moves-1)*44+32).slice(0,2))/((n-1)/(f(a+8)||30)):0;
   seqs.push({name:str(o+i32(o+4)).toLowerCase(),act:str(o+i32(o+8)),fps:f(a+8)||30,events,speed,frames:Array.from({length:n},(_,k)=>pose(a,k))});}
@@ -123,7 +123,7 @@ function swing(eye,F){
  for(const [i,j] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]])data.push(...r.end.map((v,k)=>v+n[k]*.3+s[k]*i*5+t[k]*j*1.5),i,j);
  marks.push(data);if(marks.length>64)marks.shift();
 }
-// called once per frame, after the world is drawn
+// per frame, after world
 function frame(dt,eye,F,m,W,H,alive){
  if(!ready)return;
  if(marks.length){

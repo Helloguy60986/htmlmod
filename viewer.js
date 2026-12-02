@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id),cv=$('c');
 document.title=$('title').textContent=MAP+' fly-through';
 const gl=cv.getContext('webgl',{antialias:true});
 let map,bufs,pos=[0,0,0],yaw=0,pitch=0,speed=600,walking=true,keys={},last=0,prog,loc,skyP,waterP,quad;
-// shared by the sky pass and the water reflection
+// sky pass + water reflection use this
 const SKY=`uniform sampler2D k0,k1,k2,k3,k4,k5;uniform float cube,fade;uniform vec3 top,bottom,sun;uniform float half4;
 vec3 sky(vec3 r){r=normalize(r);
  if(cube<.5){vec3 c=mix(top,bottom,pow(1.-max(r.z,0.),max(fade,.01)*2.));return c+vec3(1.,.9,.7)*(pow(max(dot(r,sun),0.),1500.)+.15*pow(max(dot(r,sun),0.),40.));}
@@ -119,7 +119,7 @@ function frame(now){
  const attribs=n=>{for(let i=0;i<5;i++)i<n?gl.enableVertexAttribArray(i):gl.disableVertexAttribArray(i);};
  const bind=(i,t)=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(gl.TEXTURE_2D,t);};
  gl.viewport(0,0,W,H);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
- // background sky
+ // sky
  gl.disable(gl.DEPTH_TEST);gl.useProgram(skyP.prg);skyUniforms(skyP);
  gl.uniform3fv(skyP.F,F);gl.uniform3fv(skyP.R,R.map(v=>v/ax));gl.uniform3fv(skyP.U,U.map(v=>v/t));
  attribs(1);gl.bindBuffer(gl.ARRAY_BUFFER,quad);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);gl.drawArrays(gl.TRIANGLES,0,3);
@@ -163,7 +163,7 @@ $('dir').onchange=e=>{
  list.value=MAP.toLowerCase();list.style.display='';
  list.onchange=()=>{MAP=list.value;list.blur();load([...files].find(([p])=>('/'+p).endsWith('/maps/'+MAP+'.bsp'))[1],files);};
  load(files.get(key),files);};
-// M reopens the menu to change map
+// M opens the menu again
 addEventListener('keydown',e=>{if(!map||e.repeat||e.code!=='KeyM'||e.target.tagName==='INPUT')return;
  const open=$('menu').style.display==='none';$('menu').style.display=open?'flex':'none';
  if(open){document.exitPointerLock();$('msg').textContent='Pick a map, or press M to go back.';}});

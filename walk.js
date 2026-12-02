@@ -37,7 +37,7 @@ function load(m){
   if(/illusionary|dust|precipitation|smokevolume|areaportal|occluder|buyzone|bomb|ladder/.test(c)||(c==='func_brush'&&e.Solidity==='1'))continue;
   model(+e.model.slice(1),(e.origin||'0 0 0').trim().split(/\s+/).map(Number),c.startsWith('func_water'));
  }
- // displacement terrain: each triangle becomes a thin convex solid
+ // disp terrain, triangle = thin convex solid
  const axes=[[1,0,0],[0,1,0],[0,0,1]];
  for(const [a,b,c] of m.dispTris){
   let n=cross(sub(b,a),sub(c,a));const len=Math.hypot(...n);if(len<1e-4)continue;
@@ -53,7 +53,7 @@ function load(m){
  spawnFeet=[m.spawn[0],m.spawn[1],m.spawn[2]-64+1];
 }
 const height=()=>ducked?36:72;
-// sweep the player box from feet position a to b
+// sweep player box a->b at feet
 function trace(a,b,h=height(),w=16,wy=w,skip){
  const ext=[w,wy,h/2],s=[a[0],a[1],a[2]+h/2],e=[b[0],b[1],b[2]+h/2];
  const min=[0,1,2].map(k=>Math.min(s[k],e[k])-ext[k]-1),max=[0,1,2].map(k=>Math.max(s[k],e[k])+ext[k]+1);
@@ -102,7 +102,7 @@ function walkMove(dt){
  const down=trace(p,[p[0],p[1],p[2]-STEP-EPS]);p=down.end;
  const far=q=>(q[0]-start[0])**2+(q[1]-start[1])**2;
  if(down.solid||(down.normal&&down.normal[2]<.7)||far(lowP)>=far(p)){p=lowP;vel=lowV;}
- // stay on ground when walking down stairs and slopes
+ // stick to ground going down stairs
  const snap=trace(p,[p[0],p[1],p[2]-STEP]);
  if(!snap.solid&&snap.frac<1&&snap.normal[2]>=.7)p=snap.end;
 }
@@ -117,9 +117,9 @@ function categorize(){
  if(ground&&!tr.solid&&waterLevel()<2)p=tr.end;
  if(ground)waterJump=0;
 }
-// Source water levels: 0 dry, 1 feet, 2 waist, 3 eyes
+// water levels 0 dry 1 feet 2 waist 3 eyes
 function waterLevel(){return !inWater(p[2]+1)?0:!inWater(p[2]+height()/2)?1:!inWater(p[2]+eyeH)?2:3;}
-// CGameMovement::CheckWaterJump: hop out when facing a ledge at the surface
+// CheckWaterJump, hop out at a ledge
 function checkWaterJump(yaw){
  if(waterJump||vel[2]<-180)return;
  const f=[Math.cos(yaw),Math.sin(yaw)];
@@ -131,7 +131,7 @@ function checkWaterJump(yaw){
  const floor=trace(c,[c[0],c[1],c[2]-1024]);
  if(floor.normal&&floor.normal[2]>=.7){vel[2]=256;jumpOut=[-50*wall.normal[0],-50*wall.normal[1]];waterJump=2;ground=false;}
 }
-// CGameMovement::WaterMove (sv_friction 8, sv_accelerate 10)
+// WaterMove, friction 8 accel 10
 function waterMove(dt,fw,rt,yaw,pitch,max,jump){
  const m=fw||rt?max/Math.hypot(fw,rt):0,f=fw*m,r=rt*m,c=Math.cos(yaw),s=Math.sin(yaw),cp=Math.cos(pitch),fz=Math.sin(pitch);
  const w=[c*cp*f+s*r,s*cp*f-c*r,fz*f];
@@ -152,7 +152,7 @@ function waterMove(dt,fw,rt,yaw,pitch,max,jump){
 const inWater=z=>water.some(s=>s.planes.every(q=>q[0]*p[0]+q[1]*p[1]+q[2]*z<=q[3]));
 const eye=()=>[p[0],p[1],p[2]+eyeH];
 function respawn(){waterJump=0;p=[...spawnFeet];vel=[0,0,0];health=100;ducked=false;eyeH=64;acc=0;ground=false;prev=eye();}
-// switch from noclip to walking at the camera position
+// noclip -> walk at cam pos
 function enter(cam){
  waterJump=0;ducked=false;eyeH=64;vel=[0,0,0];acc=0;ground=false;p=[cam[0],cam[1],cam[2]-64];
  for(let up=0;up<=96&&trace(p,p).solid;up+=4)p[2]=cam[2]-64+up;
@@ -202,12 +202,12 @@ function update(dt,keys,yaw,pitch=0){
  if(Math.hypot(...sub(now,prev))>100)return now;
  return prev.map((v,k)=>v+(now[k]-v)*acc/TICK);
 }
-// weapon traces: a thin ray, and a small box centred on the line
+// traces: thin ray + small box on the line
 const ray=(a,b)=>trace(a,b,0,0,0,'all');
 const box=(a,b)=>trace([a[0],a[1],a[2]-8],[b[0],b[1],b[2]-8],16,8,8,'all');
 const place=q=>{waterJump=0;p=[...q];vel=[0,0,0];prev=eye();};
 const wetAt=q=>water.some(s=>s.planes.every(n=>dot(n,q)<=n[3]));
-// how much of an upright object of height h is below the surface, 0..1
+// how much of h is under water, 0..1
 function submerged(q,h){
  if(!wetAt([q[0],q[1],q[2]+.5]))return 0;
  if(wetAt([q[0],q[1],q[2]+h]))return 1;
