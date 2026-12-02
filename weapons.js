@@ -76,7 +76,9 @@ function solve(dt){
 // grenades, rockets, combine balls
 function launch(type,speed){
  const v=F.map(x=>x*speed);if(type==='frag')v[2]+=100;
- shots.push({type,p:[...eye],v,life:type==='frag'?3:type==='ball'?4:6});
+ const s={type,p:[...eye],v,life:type==='frag'?3:type==='ball'?4:6};
+ if(type==='frag'){s.ax=Math.abs(F[2])<.9?unit(cross(F,[0,0,1])):[1,0,0];s.a=0;}
+ shots.push(s);
 }
 function explode(p,dmg,radius){
  sound('weapons/explode'+pickOne([3,4,5]));
@@ -96,8 +98,11 @@ function bounceSnd(){
 // frag: small box, bounce and roll, clank on hard hits
 const NR=3;
 function flyFrag(s,dt){
- s.life-=dt;s.v[2]-=600*dt;
+ s.life-=dt;
+ if(s.life<=0){explode(add(s.p,[0,0,NR]),125,250);return;}
+ s.v[2]-=600*dt;
  if(Walk.inWater(s.p))s.v=s.v.map(v=>v*Math.max(0,1-3*dt));
+ s.a=(s.a||0)+Math.hypot(...s.v)*dt/(NR*2);
  let t=dt;
  for(let i=0;i<4&&t>0;i++){
   const tr=Walk.sweep(s.p,add(s.p,s.v,t),NR*2,NR,NR,s);
@@ -108,6 +113,8 @@ function flyFrag(s,dt){
   s.v=s.v.map((v,k)=>v-n[k]*into*b);
   if(n[2]>.7){const f=Math.max(0,1-6*dt);s.v[0]*=f;s.v[1]*=f;if(Math.abs(s.v[2])<30)s.v[2]=0;}
   if(-into>90&&bounceSnd())sound(bounceSnd(),.5);
+  // shove whatever it clanged off
+  for(const c of crates){const v=sub(s.p,centre(c));if(Math.hypot(...v)<rad(c)+NR+6&&!c.frozen)c.v=add(c.v,unit(v),Math.min(400,-into)*.5);}
  }
  // roll to a stop once it sits on the floor
  const gr=Walk.sweep(s.p,add(s.p,[0,0,-3]),NR*2,NR,NR,s);
@@ -241,7 +248,7 @@ function shaders(){
  const fs='uniform sampler2D d;uniform float test;varying vec2 vu;varying float l;void main(){vec4 c=texture2D(d,vu);if(test>.5&&c.a<.5)discard;gl_FragColor=vec4(c.rgb*l,c.a);}';
  const pfs='uniform sampler2D d;uniform float test,fOn;uniform vec3 fPos,fDir,tint;varying vec2 vu;varying float l;varying vec3 vw;void main(){vec4 c=texture2D(d,vu);if(test>.5&&c.a<.5)discard;vec3 lv=vw-fPos;float fd=length(lv)+.001;float fl=fOn*smoothstep(.9,.98,dot(lv/fd,fDir))*pow(clamp(1.-fd/2000.,0.,1.),1.5);gl_FragColor=vec4(c.rgb*tint*(l+vec3(1.,.95,.8)*fl*1.3),c.a);}';
  prg=program('attribute vec3 p,n;attribute vec2 u;uniform vec2 f;varying vec2 vu;varying float l;void main(){vu=u;'+light+'gl_Position=vec4(-p.y/f.x,p.z/f.y,p.x*1.01005-2.01005,p.x);}',fs,['p','n','u'],['f','d','test']);
- propPrg=program('attribute vec3 p,n;attribute vec2 u;uniform mat4 m;uniform vec3 o;varying vec2 vu;varying float l;varying vec3 vw;void main(){vu=u;vw=p+o;'+light+'gl_Position=m*vec4(p+o,1.);}',pfs,['p','n','u'],['m','o','d','test','fOn','fPos','fDir','tint']);
+ propPrg=program('attribute vec3 p,n;attribute vec2 u;uniform mat4 m;uniform vec3 o;uniform mat3 r;varying vec2 vu;varying float l;varying vec3 vw;void main(){vu=u;vec3 q=r*p;vw=q+o;'+light+'gl_Position=m*vec4(q+o,1.);}',pfs,['p','n','u'],['m','o','d','test','fOn','fPos','fDir','tint','r']);
  markPrg=program('attribute vec3 p;attribute vec2 u;uniform mat4 m;varying vec2 vu;void main(){vu=u;gl_Position=m*vec4(p,1.);}',
   'varying vec2 vu;void main(){float r=length(vu);if(r>1.)discard;gl_FragColor=vec4(.05,.04,.03,.8*(1.-r*r));}',['p','u'],['m']);
  linePrg=program('attribute vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}','uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}',['p'],['m','c']);
@@ -486,10 +493,10 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
  const nades=fragDef?shots.filter(s=>s.type==='frag'):[];
  if(crates.length||nades.length){
   gl.useProgram(propPrg.prg);gl.uniformMatrix4fv(propPrg.m,false,m);gl.uniform1i(propPrg.d,0);gl.uniform1f(propPrg.fOn,flash?1:0);gl.uniform3fv(propPrg.fPos,eye);gl.uniform3fv(propPrg.fDir,F);attribs(3);
-  const items=[...crates,...nades.map(s=>({def:fragDef,p:s.p}))];
+  const items=[...crates,...nades.map(s=>({def:fragDef,p:s.p,ang:s.a,ax:s.ax}))];
   for(const d of new Set(items.map(c=>c.def)))for(const mesh of d.meshes){
    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buf);layout();gl.bindTexture(gl.TEXTURE_2D,mesh.tex);gl.uniform1f(propPrg.test,mesh.test?1:0);
-   for(const c of items)if(c.def===d){gl.uniform3fv(propPrg.o,c.p);gl.uniform3fv(propPrg.tint,c.color||[1,1,1]);gl.drawArrays(gl.TRIANGLES,0,mesh.verts.length);}}
+   for(const c of items)if(c.def===d){gl.uniform3fv(propPrg.o,c.p);gl.uniform3fv(propPrg.tint,c.color||[1,1,1]);gl.uniformMatrix3fv(propPrg.r,false,c.ang?spinMat(c.ax,c.ang):I3);gl.drawArrays(gl.TRIANGLES,0,mesh.verts.length);}}
  }
  NPCs.frame(dt,m,alive);
  Vehicles.frame(dt,m);
@@ -530,6 +537,12 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
   if(mesh.blend){gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);}
   gl.drawArrays(gl.TRIANGLES,0,mesh.verts.length);gl.disable(gl.BLEND);
  }
+}
+// nade tumble, column-major because webgl1 takes no transpose
+const I3=new Float32Array([1,0,0,0,1,0,0,0,1]);
+function spinMat(ax,a){
+ const [x,y,z]=ax,c=Math.cos(a),s=Math.sin(a),t=1-c;
+ return new Float32Array([t*x*x+c,t*x*y+s*z,t*x*z-s*y,t*x*y-s*z,t*y*y+c,t*y*z+s*x,t*x*z+s*y,t*y*z-s*x,t*z*z+c]);
 }
 function drawLines(m,data,color){
  if(!data.length)return;
