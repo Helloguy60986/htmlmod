@@ -1,4 +1,4 @@
-// Weapons and spawnable props. Model parsing and bone maths come from crowbar.js.
+// weapons + spawnable props, model parsing is in crowbar.js
 const Weapons=(()=>{
 const LIST=[
  {name:'Crowbar',model:'v_crowbar',type:'melee',delay:.4,auto:true},
@@ -148,7 +148,7 @@ function flyBolts(dt){
  bolts=bolts.filter(b=>b.stuck||b.life>0).slice(-32);
 }
 const {parse,matrix,mul,euler}=Crowbar;
-// HL2 viewmodel bob (CalcViewModelBob): moves the weapon with horizontal speed
+// viewmodel bob (CalcViewModelBob), driven by horizontal speed
 let bobTime=0,bobSpeed=0;
 function bob(mats){
  const wave=period=>bobSpeed*.005*(.3+.7*Math.sin(bobTime/period*2*Math.PI));
@@ -191,7 +191,7 @@ async function model(name,cache,display,want){
  }
  m.meshes=m.meshes.filter(x=>x.tex);return m;
 }
-// bone matrices for a (fractional) frame of a sequence
+// bone matrices for a fractional frame of a sequence
 function skin(m,seq,at){
  const end=seq.frames.length-1,i=Math.min(end,Math.floor(at)),j=Math.min(end,i+1),w=at-i,world=[];
  return m.bones.map((b,k)=>{

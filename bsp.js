@@ -1,4 +1,4 @@
-// Reads Source BSP maps: geometry, lightmaps, entities, sky settings.
+// bsp lumps: geometry, lightmaps, entities, sky
 function parseBSP(buf){
  const d=new DataView(buf), str=(o,n)=>String.fromCharCode(...new Uint8Array(buf,o,n));
  if(buf.byteLength<1036||str(0,4)!=='VBSP') throw Error('Not a Source BSP file.');

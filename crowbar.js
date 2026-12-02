@@ -1,8 +1,8 @@
-// HL2 crowbar viewmodel from the game files: model, animations, swinging, sounds, hit marks.
+// crowbar viewmodel: model, anims, swing, sounds, hit marks
 const Crowbar=(()=>{
 const RANGE=75,REFIRE=.4;
 let meshes,bones,seqs,prg,markPrg,markBuf,vbuf,ready=false,out=true,held=false,cur,time=0,cool=0,punch=0,audio,sounds={},marks=[],error='';
-// ---- maths (3x4 row-major matrices)
+// maths, 3x4 row-major
 function matrix([x,y,z,w],p){return [1-2*(y*y+z*z),2*(x*y-w*z),2*(x*z+w*y),p[0],2*(x*y+w*z),1-2*(x*x+z*z),2*(y*z-w*x),p[1],2*(x*z-w*y),2*(y*z+w*x),1-2*(x*x+y*y),p[2]];}
 function mul(a,b){const m=[];for(let r=0;r<3;r++)for(let c=0;c<4;c++)m.push(a[r*4]*b[c]+a[r*4+1]*b[4+c]+a[r*4+2]*b[8+c]+(c===3?a[r*4+3]:0));return m;}
 function euler(x,y,z){const sr=Math.sin(x/2),cr=Math.cos(x/2),sp=Math.sin(y/2),cp=Math.cos(y/2),sy=Math.sin(z/2),cy=Math.cos(z/2);

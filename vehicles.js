@@ -1,4 +1,4 @@
-// Drivable vehicles: simple arcade handling on a box hull. E enters and leaves.
+// vehicles, arcade handling on a box hull, E to enter/leave
 const Vehicles=(()=>{
 const D=[
  {id:'jeep',name:'Jeep',model:'models/buggy',w:48,h:56,max:650,accel:380,turn:1.7,seat:[-14,-30,66]},

@@ -1,4 +1,4 @@
-// GMod NPCs (Zombies + Enemy Aliens): real models/animations from the game files, simple AI, damage.
+// zombies + enemy aliens, real models and anims, simple ai, damage
 const NPCs=(()=>{
 const S=(p,n,s=1)=>Array.from({length:n},(_,i)=>p+(i+s));
 const pick=a=>a&&a.length?a[Math.random()*a.length|0]:null;

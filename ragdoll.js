@@ -1,4 +1,4 @@
-// Verlet ragdolls built from a model's skeleton: joint particles, distance constraints, world collision.
+// verlet ragdolls from the skeleton: particles, constraints, world collision
 const Ragdoll=(()=>{
 const STEP=1/66,GRAV=600;
 const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],len=v=>Math.hypot(...v),dist=(a,b)=>len(sub(a,b));

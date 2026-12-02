@@ -1,4 +1,4 @@
-// Reads game files: pak lump, VPK archives, VMT materials, VTF textures.
+// pak lump, vpk archives, vmt materials, vtf textures
 const norm=s=>s.toLowerCase().replace(/\\/g,'/').replace(/\/+/g,'/').replace(/^\//,'');
 function readZip(u,index){
  const d=new DataView(u.buffer,u.byteOffset,u.byteLength);let e=u.length-22;
@@ -32,7 +32,7 @@ async function readVPK(file,path,files,index){
    const all=new Uint8Array(pre+body.length);all.set(head);all.set(body,pre);return all;});
  }
 }
-// files: Map of lowercase relative path -> File
+// path -> File, all lowercase
 async function buildIndex(files,pak,progress){
  const index=new Map();readZip(pak,index);
  for(const [p,f] of files){const m=p.match(/(?:^|\/)garrysmod\/(materials\/.*\.(?:vmt|vtf))$/);

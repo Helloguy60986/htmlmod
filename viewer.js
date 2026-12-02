@@ -1,4 +1,4 @@
-// Rendering, controls and file loading.
+// gl setup, controls, file loading
 const $=id=>document.getElementById(id),cv=$('c');
 document.title=$('title').textContent=MAP+' fly-through';
 const gl=cv.getContext('webgl',{antialias:true});

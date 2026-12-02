@@ -1,4 +1,4 @@
-// GMod-style walking: brush + displacement collision, Source player movement, health.
+// walking: brush + disp collision, source movement, health
 const Walk=(()=>{
 const TICK=1/66,EPS=1/32,CELL=256,MASK=0x1400B,WATER=0x20,GRAV=600,STEP=18;
 let grid,water,spawnFeet,stamp=0;const dyn=[];
