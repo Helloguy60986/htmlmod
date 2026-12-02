@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Map fly-through</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#111;color:#eee;font:14px system-ui,sans-serif}
+canvas{width:100%;height:100%;display:block}
+#menu{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:#111d;text-align:center;padding:16px}
+#hud{position:fixed;left:10px;top:10px;text-shadow:0 0 3px #000;white-space:pre}
+code{background:#333;padding:2px 5px}
+#health{position:fixed;left:24px;bottom:24px;display:none;align-items:baseline;gap:14px;padding:8px 18px;min-width:170px;background:#0006;border-radius:10px;color:#ffec0c;pointer-events:none}
+#health span{font:bold 13px Verdana,sans-serif}
+#hp{font:48px 'Trebuchet MS',sans-serif;text-shadow:0 0 8px currentColor}
+#health.low{color:#ff3020}
+#ammo{position:fixed;right:24px;bottom:24px;display:none;padding:14px 18px;background:#0006;border-radius:10px;color:#ffec0c;font:24px 'Trebuchet MS',sans-serif;white-space:pre;pointer-events:none}
+#cross{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:2px;background:#ffec0c;pointer-events:none}
+#dead{position:fixed;inset:0;display:none;background:#a0000066;text-align:center;padding-top:40vh;font-size:24px;pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="cross"></div>
+<div id="ammo"></div>
+<div id="dead">You died. Press Space to respawn.</div>
+<div id="health"><span>HEALTH</span><b id="hp">100</b></div>
+<div id="menu">
+ <h2 id="title"></h2>
+ <div>Choose your folder<br><code>C:\Program Files (x86)\Steam\steamapps\common\GarrysMod</code><br>
+ Files are only read in this browser, nothing is uploaded.</div>
+ <input type="file" id="dir" webkitdirectory>
+ <select id="maps" style="display:none"></select>
+ <div>Or only the map, with flat colours: <input type="file" id="file" accept=".bsp"></div>
+ <div><a href="v2.html" style="color:#8cf">Experimental V2: process everything and rebuild it 1:1 as a standalone file</a></div>
+ <div id="msg">Then click the view to fly.<br>V walk / noclip, WASD move, mouse look, Space jump (noclip: up), C crouch (noclip: down), Shift sprint, Alt slow walk, 1-9 weapons (0 holster, the two keys right of 0: stunstick, shotgun; G grenade, T RPG), M change map, left / right click use, R reload, unfreeze or tool mode, Q spawn menu, E enter / leave vehicle (W/S drive, A/D steer, Space brake), F flashlight, wheel noclip speed, Esc release</div>
+</div>
+<script>
+// Map loaded first; others can be picked in the menu.
+let MAP='gm_construct';
+</script>
+<script src="bsp.js"></script>
+<script src="assets.js"></script>
+<script src="walk.js"></script>
+<script src="crowbar.js"></script>
+<script src="weapons.js"></script>
+<script src="ragdoll.js"></script>
+<script src="npcs_ai.js"></script>
+<script src="vehicles.js"></script>
+<script src="viewer.js"></script>
+</body>
+</html>

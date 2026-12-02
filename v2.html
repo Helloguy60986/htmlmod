@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Experimental V2 — 1:1 asset rebuilder</title>
+<style>
+html,body{margin:0;min-height:100%;background:#0d1117;color:#e6edf3;font:14px/1.5 system-ui,sans-serif}
+#ui{max-width:900px;margin:0 auto;padding:28px 22px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:#8b949e;margin:0 0 20px}
+.box{background:#161b22;border:1px solid #30363d;border-radius:10px;padding:16px 18px;margin:14px 0}
+label{display:block;font-weight:600;margin:12px 0 6px}
+input[type=file]{color:#c9d1d9;background:#0d1117;border:1px solid #30363d;border-radius:6px;padding:8px;width:100%;box-sizing:border-box}
+#bar{width:100%;height:8px;appearance:none;border:0;background:#21262d;border-radius:4px;overflow:hidden}
+#bar::-webkit-progress-bar{background:#21262d}
+#bar::-webkit-progress-value{background:linear-gradient(90deg,#1f6feb,#3fb950)}
+#log{background:#0d1117;border:1px solid #21262d;border-radius:8px;padding:10px 12px;height:200px;overflow:auto;font:12px/1.55 ui-monospace,Consolas,monospace;color:#9fb3c8;white-space:pre-wrap;margin:12px 0 0}
+#out a.btn{display:inline-block;padding:10px 18px;border-radius:8px;background:#238636;color:#fff;text-decoration:none;font-weight:600;margin:12px 10px 0 0;cursor:pointer}
+#out a.btn.alt{background:#1f6feb}
+#out .warn{color:#d29922}
+#out .ok{color:#3fb950}
+#out .stat{font:12px/1.6 ui-monospace,Consolas,monospace;color:#9fb3c8;margin-top:8px;white-space:pre}
+code{background:#21262d;padding:1px 5px;border-radius:4px}
+a{color:#58a6ff}
+</style>
+</head>
+<body>
+<div id="ui">
+ <h1>Experimental V2 — 1:1 rebuilder</h1>
+ <p class="sub">V1 read your game files at runtime. V2 <b>uploads and processes</b> them in a build step, rebuilds every surface, lightmap, material, sky face and prop model 1:1, then writes one standalone <code>.html</code> that plays with no Garry's Mod folder and no network.</p>
+
+ <div class="box">
+  <label>1 · The Garry's Mod folder (textures, models, sky)</label>
+  <input type="file" id="dir" webkitdirectory>
+  <label>2 · Or a single map (world only, flat colours)</label>
+  <input type="file" id="file" accept=".bsp">
+  <progress id="bar" value="0" max="1"></progress>
+  <pre id="log">Waiting for files.</pre>
+ </div>
+
+ <div class="box" id="out"><span class="sub">Build output appears here.</span></div>
+
+ <p class="sub">Pipeline: BSP → entities → VPK index → VMT/VTF → lightmap atlas → prop models (MDL/VVD/VTX) → bundle → standalone player. Everything runs locally in this tab.</p>
+ <p class="sub">The standalone embeds every vertex, lightmap and texture it uses, so expect tens of MB for one map and hundreds of MB for a large folder build.</p>
+</div>
+
+<script src="bsp.js"></script>
+<script src="assets.js"></script>
+<script src="crowbar.js"></script>
+
+<script type="text/plain" id="runtime">
+(() => {
+'use strict';
+const cv = document.getElementById('c'), hud = document.getElementById('h'), boot = document.getElementById('l');
+const gl = cv.getContext('webgl', { antialias: true });
+if (!gl) { boot.textContent = 'WebGL is not available in this browser.'; return; }
+const u8 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const B = JSON.parse(new TextDecoder().decode(u8(window.__B)));
+const f32 = s => { const u = u8(s); return new Float32Array(u.buffer); };
+const img = url => new Promise(r => { const i = new Image(); i.onload = () => r(i); i.onerror = () => r(null); i.src = url; });
+
+function program(vs, fs, attrs, unis) {
+  const sh = (t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(o)); return o; };
+  const p = gl.createProgram();
+  gl.attachShader(p, sh(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, sh(gl.FRAGMENT_SHADER, 'precision highp float;' + fs));
+  attrs.forEach((a, i) => gl.bindAttribLocation(p, i, a));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(p));
+  const l = { prg: p };
+  attrs.forEach((a, i) => l[a] = i);
+  for (const n of unis) l[n] = gl.getUniformLocation(p, n);
+  return l;
+}
+function texture(source) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  if (source instanceof Image) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+  }
+  const w = source instanceof Image ? source.width : 1, h = source instanceof Image ? source.height : 1;
+  const mip = !(w & (w - 1)) && !(h & (h - 1));
+  if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+  const wrap = mip ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+  return t;
+}
+
+const SKY = `uniform sampler2D k0,k1,k2,k3,k4,k5;uniform float cube,fade,half4;uniform vec3 top,bottom,sun;
+vec3 sky(vec3 r){r=normalize(r);
+ if(cube<.5){vec3 c=mix(top,bottom,pow(1.-max(r.z,0.),max(fade,.01)*2.));return c+vec3(1.,.9,.7)*(pow(max(dot(r,sun),0.),1500.)+.15*pow(max(dot(r,sun),0.),40.));}
+ vec3 a=abs(r);vec2 q;float side=1.;int i;
+ if(a.x>=a.y&&a.x>=a.z){i=r.x>0.?0:1;q=vec2(r.x>0.?-r.y:r.y,r.z)/a.x;}
+ else if(a.y>=a.z){i=r.y>0.?2:3;q=vec2(r.y>0.?r.x:-r.x,r.z)/a.y;}
+ else{i=r.z>0.?4:5;q=vec2(-r.y,r.z>0.?-r.x:r.x)/a.z;side=0.;}
+ vec2 v=vec2(q.x*.5+.5,.5-q.y*.5);v=clamp(v,.001,.999);
+ if(side>.5&&half4>.5)v.y=min(v.y*2.,.999);
+ if(i==0)return texture2D(k0,v).rgb;if(i==1)return texture2D(k1,v).rgb;if(i==2)return texture2D(k2,v).rgb;
+ if(i==3)return texture2D(k3,v).rgb;if(i==4)return texture2D(k4,v).rgb;return texture2D(k5,v).rgb;}
+`;
+
+const world = program(
+  'attribute vec3 p;attribute vec2 t,u;attribute vec3 c;attribute float b;uniform mat4 m;varying vec2 vt,vu;varying vec3 vc;varying float vb;void main(){vt=t;vu=u;vc=c;vb=b;gl_Position=m*vec4(p,1.);}',
+  'uniform sampler2D s,d,e;uniform float alpha,has,two,test,useA;varying vec2 vt,vu;varying vec3 vc;varying float vb;void main(){vec4 x=texture2D(d,vu);if(two>.5)x=mix(x,texture2D(e,vu),vb);if(has<.5)x=vec4(vc,1.);if(test>.5&&x.a<.5)discard;gl_FragColor=vec4(x.rgb*(texture2D(s,vt).rgb*2.),alpha*mix(1.,x.a,useA));}',
+  ['p', 't', 'u', 'c', 'b'], ['m', 's', 'd', 'e', 'alpha', 'has', 'two', 'test', 'useA']);
+const prop = program(
+  'attribute vec3 p,n;attribute vec2 u;uniform mat4 m;varying vec2 vu;varying float l;void main(){vu=u;l=.55+.6*max(dot(normalize(n),normalize(vec3(-.4,.3,.85))),0.);gl_Position=m*vec4(p,1.);}',
+  'uniform sampler2D d;uniform float test,blend;varying vec2 vu;varying float l;void main(){vec4 c=texture2D(d,vu);if(test>.5&&c.a<.5)discard;gl_FragColor=vec4(c.rgb*l,blend>.5?c.a:1.);}',
+  ['p', 'n', 'u'], ['m', 'd', 'test', 'blend']);
+const skyP = program(
+  'attribute vec2 p;uniform vec3 F,R,U;varying vec3 ray;void main(){ray=F+R*p.x+U*p.y;gl_Position=vec4(p,0.,1.);}',
+  SKY + 'varying vec3 ray;void main(){gl_FragColor=vec4(sky(ray),1.);}',
+  ['p'], ['F', 'R', 'U', 'k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'cube', 'fade', 'top', 'bottom', 'sun', 'half4']);
+const quad = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+const white = texture(null);
+
+let texs = [], light = white, skyFace = [null, null, null, null, null, null], groups = [], props = [];
+
+(async () => {
+  const imgs = await Promise.all((B.textures || []).map(img));
+  texs = imgs.map(i => i ? texture(i) : white);
+  const lm = await img(B.light);
+  if (lm) light = texture(lm);
+  if (B.sky && B.sky.faces) {
+    const faces = await Promise.all(B.sky.faces.map(i => img(B.textures[i])));
+    skyFace = faces.map(f => f ? texture(f) : white);
+  }
+  groups = (B.groups || []).map(g => {
+    const data = f32(g.data), buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    return Object.assign({}, g, { buf, n: data.length / 11, render: true });
+  }).sort((a, b) => a.blend - b.blend);
+  props = (B.models || []).map(m => {
+    const data = f32(m.d), buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+    return { buf, n: data.length / 8, tex: m.tex >= 0 ? texs[m.tex] : white, test: m.test, blend: m.blend };
+  });
+  start();
+})().catch(e => { boot.textContent = 'Load error: ' + e.message; });
+
+const keys = {};
+let pos = (B.spawn || [0, 0, 0]).slice(), yaw = B.yaw || 0, pitch = 0, speed = 900, last = 0, fps = 60, first = true;
+
+function skyU() {
+  for (let i = 0; i < 6; i++) {
+    gl.uniform1i(skyP['k' + i], i);
+    gl.activeTexture(gl.TEXTURE0 + i);
+    gl.bindTexture(gl.TEXTURE_2D, skyFace[i]);
+  }
+  gl.uniform1f(skyP.cube, B.sky.faces ? 1 : 0);
+  gl.uniform1f(skyP.half4, B.sky.half || 0);
+  gl.uniform1f(skyP.fade, B.sky.fade || 1);
+  gl.uniform3fv(skyP.top, B.sky.top);
+  gl.uniform3fv(skyP.bottom, B.sky.bottom);
+  gl.uniform3fv(skyP.sun, B.sky.sun);
+}
+const attribs = n => { for (let i = 0; i < 5; i++) i < n ? gl.enableVertexAttribArray(i) : gl.disableVertexAttribArray(i); };
+
+function start() {
+  boot.style.display = 'none';
+  cv.onclick = () => cv.requestPointerLock();
+  addEventListener('mousemove', e => {
+    if (document.pointerLockElement !== cv) return;
+    yaw -= e.movementX * .0022;
+    pitch = Math.max(-1.55, Math.min(1.55, pitch - e.movementY * .0022));
+  });
+  addEventListener('keydown', e => { keys[e.code] = true; if (e.code === 'Space') e.preventDefault(); });
+  addEventListener('keyup', e => keys[e.code] = false);
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+  addEventListener('wheel', e => speed = Math.max(50, Math.min(8000, speed * (e.deltaY < 0 ? 1.2 : 1 / 1.2))), { passive: true });
+  hud.textContent = B.map + ' · rebuilt 1:1\n' + B.stats.groups + ' surfaces · ' + B.stats.textures + ' textures · ' + B.stats.models + ' prop meshes';
+  requestAnimationFrame(frame);
+}
+
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000 || 0);
+  last = now;
+  if (dt) fps += (1 / dt - fps) * .08;
+  const W = cv.clientWidth * devicePixelRatio | 0, H = cv.clientHeight * devicePixelRatio | 0;
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const cp = Math.cos(pitch);
+  const F = [Math.cos(yaw) * cp, Math.sin(yaw) * cp, Math.sin(pitch)];
+  const R = [Math.sin(yaw), -Math.cos(yaw), 0];
+  const U = [R[1] * F[2] - R[2] * F[1], R[2] * F[0] - R[0] * F[2], R[0] * F[1] - R[1] * F[0]];
+  const k = c => keys[c] ? 1 : 0;
+  const fw = k('KeyW') - k('KeyS'), rt = k('KeyD') - k('KeyA'), ud = k('Space') - (k('KeyC') || k('ControlLeft') ? 1 : 0);
+  const v = speed * dt * (keys.ShiftLeft || keys.ShiftRight ? 3 : 1);
+  for (let i = 0; i < 3; i++) pos[i] += (F[i] * fw + R[i] * rt + (i === 2 ? ud : 0)) * v;
+
+  const t = 1 / Math.tan(.65), ax = t * H / W;
+  const view = (eye, near, far) => {
+    const dot = a => a[0] * eye[0] + a[1] * eye[1] + a[2] * eye[2];
+    const A = (far + near) / (far - near), Bm = -2 * far * near / (far - near), m = [];
+    for (let i = 0; i < 3; i++) m.push(R[i] * ax, U[i] * t, F[i] * A, F[i]);
+    m.push(-dot(R) * ax, -dot(U) * t, -dot(F) * A + Bm, -dot(F));
+    return m;
+  };
+  gl.viewport(0, 0, W, H);
+  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.disable(gl.DEPTH_TEST);
+  gl.useProgram(skyP.prg);
+  skyU();
+  gl.uniform3fv(skyP.F, F);
+  gl.uniform3fv(skyP.R, R.map(c => c / ax));
+  gl.uniform3fv(skyP.U, U.map(c => c / t));
+  attribs(1);
+  gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+  gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.enable(gl.DEPTH_TEST);
+
+  const scene = (far, eye, mv) => {
+    for (const g of groups) {
+      if (g.far !== far) continue;
+      if (g.blend) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
+      gl.useProgram(world.prg);
+      gl.uniformMatrix4fv(world.m, false, mv);
+      gl.uniform1i(world.s, 0); gl.uniform1i(world.d, 1); gl.uniform1i(world.e, 2);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, light);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, g.d >= 0 ? texs[g.d] : white);
+      gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, g.e >= 0 ? texs[g.e] : white);
+      gl.uniform1f(world.has, g.has);
+      gl.uniform1f(world.two, g.e >= 0 ? 1 : 0);
+      gl.uniform1f(world.test, g.test);
+      gl.uniform1f(world.useA, g.blend);
+      gl.uniform1f(world.alpha, g.alpha);
+      gl.bindBuffer(gl.ARRAY_BUFFER, g.buf);
+      attribs(5);
+      gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 44, 0);
+      gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 44, 12);
+      gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 44, 20);
+      gl.vertexAttribPointer(3, 3, gl.FLOAT, false, 44, 28);
+      gl.vertexAttribPointer(4, 1, gl.FLOAT, false, 44, 40);
+      gl.drawArrays(gl.TRIANGLES, 0, g.n);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+    }
+  };
+  const s3 = B.sky3d;
+  if (s3) {
+    const eye = s3.origin.map((c, i) => c + pos[i] / s3.scale);
+    scene(1, eye, view(eye, 4 / s3.scale, 60000));
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+  }
+  const main = view(pos, 4, 60000);
+  scene(0, pos, main);
+
+  gl.useProgram(prop.prg);
+  gl.uniformMatrix4fv(prop.m, false, main);
+  gl.uniform1i(prop.d, 0);
+  gl.activeTexture(gl.TEXTURE0);
+  for (let i = 0; i < 5; i++) i < 3 ? gl.enableVertexAttribArray(i) : gl.disableVertexAttribArray(i);
+  for (const m of props) {
+    if (m.blend) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); }
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.buf);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+    gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+    gl.bindTexture(gl.TEXTURE_2D, m.tex);
+    gl.uniform1f(prop.test, m.test);
+    gl.uniform1f(prop.blend, m.blend);
+    gl.drawArrays(gl.TRIANGLES, 0, m.n);
+    gl.disable(gl.BLEND);
+  }
+
+  hud.textContent = B.map + ' · rebuilt 1:1\n'
+    + B.stats.groups + ' surfaces · ' + B.stats.textures + ' textures · ' + B.stats.models + ' prop meshes\n'
+    + Math.round(fps) + ' fps · pos ' + pos.map(Math.round).join(' ') + '\n'
+    + 'WASD fly · Space/Ctrl up-down · Shift fast · wheel speed · click to look';
+  first = false;
+  requestAnimationFrame(frame);
+}
+})();
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const say = t => { const l = $('log'); l.textContent += t + '\n'; l.scrollTop = l.scrollHeight; };
+const tick = () => new Promise(r => setTimeout(r, 0));
+const bytes = u => u instanceof Float32Array ? new Uint8Array(u.buffer, u.byteOffset, u.byteLength) : u;
+function b64(u) {
+  u = bytes(u); let s = '', step = 0x8000;
+  for (let i = 0; i < u.length; i += step) s += String.fromCharCode.apply(null, u.subarray(i, i + step));
+  return btoa(s);
+}
+function png(w, h, d) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(d.buffer, d.byteOffset, w * h * 4), w, h), 0, 0);
+  return c.toDataURL('image/png');
+}
+let texURLs, texIndex;
+const texOf = t => {
+  if (!t) return -1;
+  if (texIndex.has(t)) return texIndex.get(t);
+  const i = texURLs.length;
+  texURLs.push(png(t.w, t.h, t.data));
+  texIndex.set(t, i);
+  return i;
+};
+function skinMats(m, seq, at) {
+  const end = seq.frames.length - 1, i = Math.min(end, Math.max(0, Math.floor(at))), j = Math.min(end, i + 1), w = at - i, out = [];
+  return m.bones.map((b, k) => {
+    const A = seq.frames[i][k], Bq = seq.frames[j][k], s = A.q.reduce((n, c, x) => n + c * Bq.q[x], 0) < 0 ? -1 : 1;
+    const q = A.q.map((c, x) => c + (Bq.q[x] * s - c) * w), l = Math.hypot(q[0], q[1], q[2], q[3]);
+    const local = Crowbar.matrix(q.map(c => c / l), A.p.map((c, x) => c + (Bq.p[x] - c) * w));
+    out[k] = b.parent < 0 ? local : Crowbar.mul(out[b.parent], local);
+    return Crowbar.mul(out[k], b.bind);
+  });
+}
+function bindMats(m) {
+  const out = [];
+  return m.bones.map((b, k) => {
+    const local = Crowbar.matrix(b.quat, b.pos);
+    out[k] = b.parent < 0 ? local : Crowbar.mul(out[b.parent], local);
+    return Crowbar.mul(out[k], b.bind);
+  });
+}
+function angleMatrix(a) {
+  const p = (a[0] || 0) * Math.PI / 180, y = (a[1] || 0) * Math.PI / 180, r = (a[2] || 0) * Math.PI / 180;
+  const sp = Math.sin(p), cp = Math.cos(p), sy = Math.sin(y), cy = Math.cos(y), sr = Math.sin(r), cr = Math.cos(r);
+  return [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr,
+          sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr,
+          -sp, cp * sr, cp * cr];
+}
+function meshVerts(mesh, mats, R, o, s) {
+  const out = new Float32Array(mesh.verts.length * 8);
+  let w = 0;
+  for (const v of mesh.verts) {
+    let x = 0, y = 0, z = 0, a = 0, b = 0, c = 0;
+    const px = v.p[0], py = v.p[1], pz = v.p[2], nx = v.nm[0], ny = v.nm[1], nz = v.nm[2];
+    for (let k = 0; k < v.n; k++) {
+      const M = mats[v.b[k]], g = v.w[k];
+      x += g * (M[0] * px + M[1] * py + M[2] * pz + M[3]);
+      y += g * (M[4] * px + M[5] * py + M[6] * pz + M[7]);
+      z += g * (M[8] * px + M[9] * py + M[10] * pz + M[11]);
+      a += g * (M[0] * nx + M[1] * ny + M[2] * nz);
+      b += g * (M[4] * nx + M[5] * ny + M[6] * nz);
+      c += g * (M[8] * nx + M[9] * ny + M[10] * nz);
+    }
+    x *= s; y *= s; z *= s;
+    out[w++] = R[0] * x + R[1] * y + R[2] * z + o[0];
+    out[w++] = R[3] * x + R[4] * y + R[5] * z + o[1];
+    out[w++] = R[6] * x + R[7] * y + R[8] * z + o[2];
+    out[w++] = R[0] * a + R[1] * b + R[2] * c;
+    out[w++] = R[3] * a + R[4] * b + R[5] * c;
+    out[w++] = R[6] * a + R[7] * b + R[8] * c;
+    out[w++] = v.uv[0]; out[w++] = v.uv[1];
+  }
+  return out;
+}
+async function modelDef(path, cache, index) {
+  const get = async ext => { const g = index.get(path + ext); if (!g) throw Error('missing ' + ext); return g(); };
+  const m = Crowbar.parse(await get('.mdl'), await get('.vvd'), await get('.dx90.vtx'), index.has(path + '.ani') ? await get('.ani') : null);
+  if (!m.meshes.length) throw Error('no meshes');
+  const mats = m.seqs.length ? skinMats(m, m.seqs[0], 0) : bindMats(m);
+  for (const mesh of m.meshes) {
+    let mat = null;
+    for (const dir of mesh.dirs) { mat = await loadMaterial(index, norm(dir + '/' + mesh.name), cache); if (mat) break; }
+    mesh.tex = texOf(mat ? mat.base : null);
+    mesh.test = mat && mat.test ? 1 : 0;
+    mesh.blend = mat && mat.blend ? 1 : 0;
+  }
+  return { m, mats };
+}
+
+async function build(file, files) {
+  const t0 = performance.now();
+  $('log').textContent = ''; $('out').innerHTML = ''; $('bar').value = 0;
+  try {
+    const name = file.name.replace(/\.bsp$/i, '');
+    say('Reading ' + file.name + ' (' + (file.size / 1048576).toFixed(1) + ' MB)');
+    const m = parseBSP(await file.arrayBuffer());
+    say('BSP: ' + m.groups.length + ' surface groups, ' + m.ents.length + ' entities, lightmap ' + m.AW + '×' + m.AH);
+    const index = await buildIndex(files || new Map(), m.pak, t => say(t));
+    say('Asset index: ' + index.size + ' files');
+    await tick();
+
+    texURLs = []; texIndex = new Map();
+    const cache = new Map(), missing = [], groups = [];
+    let n = 0;
+    for (const g of m.groups) {
+      let mat = null;
+      try { mat = await loadMaterial(index, g.name, cache); } catch (e) { }
+      const water = (mat && mat.water) || (!(mat && mat.base) && g.name.includes('water'));
+      if (water && g.name.includes('beneath')) continue;
+      if (!(mat && mat.base) && !water) missing.push(g.name);
+      groups.push({
+        name: g.name, far: g.far ? 1 : 0, water: water ? 1 : 0,
+        test: mat && mat.test ? 1 : 0, blend: mat && mat.blend ? 1 : 0,
+        alpha: mat && mat.blend ? (mat.alpha == null ? 1 : mat.alpha) : 1,
+        d: texOf(mat ? mat.base : null), e: texOf(mat ? mat.base2 : null), has: mat && mat.base ? 1 : 0,
+        data: b64(g.data)
+      });
+      n++;
+      $('bar').value = .5 * n / m.groups.length;
+      if (n % 12 === 0) await tick();
+    }
+    say('Rebuilt ' + groups.length + ' surface groups, ' + texURLs.length + ' decoded textures'
+      + (missing.length ? ', ' + missing.length + ' untextured' : ''));
+
+    const sky = { top: m.sky.top, bottom: m.sky.bottom, sun: m.sky.sun, fade: m.sky.fade, faces: null, half: 0 };
+    if (!m.sky.painted) {
+      const faces = [];
+      for (const side of ['rt', 'lf', 'bk', 'ft', 'up', 'dn']) {
+        let mat = null;
+        try { mat = await loadMaterial(index, 'skybox/' + m.sky.name + side, cache); } catch (e) { }
+        faces.push(mat ? mat.base : null);
+      }
+      if (faces.every(Boolean)) {
+        sky.faces = faces.map(texOf);
+        sky.half = faces[0].h * 2 <= faces[0].w ? 1 : 0;
+        say('Skybox: ' + m.sky.name + ' (6 faces)');
+      }
+    }
+    if (!sky.faces) say('Sky: ' + (m.sky.painted ? 'painted gradient' : m.sky.name + ' — gradient fallback'));
+
+    const light = png(m.AW, m.AH, m.atlas);
+
+    const ents = m.ents.filter(e => e.model && /^models\//i.test(e.model)).slice(0, 800);
+    say('Prop entities with models: ' + ents.length);
+    const defs = new Map(), models = [];
+    let done = 0;
+    for (const e of ents) {
+      if (models.length > 6000) { say('  mesh budget reached, stopping props'); break; }
+      const path = norm(e.model).replace(/\.mdl$/, '');
+      let def = defs.get(path);
+      if (def === undefined) {
+        try { def = await modelDef(path, cache, index); }
+        catch (err) { def = null; say('  skipped ' + path + ' — ' + err.message); }
+        defs.set(path, def);
+      }
+      done++;
+      $('bar').value = .5 + .45 * done / ents.length;
+      if (def) {
+        const o = (e.origin || '0 0 0').trim().split(/\s+/).map(Number);
+        const a = (e.angles || '0 0 0').trim().split(/\s+/).map(Number);
+        const s = +e.modelscale || 1;
+        const R = angleMatrix(a);
+        for (const mesh of def.m.meshes) {
+          models.push({ path, d: b64(meshVerts(mesh, def.mats, R, o, s)), tex: mesh.tex, test: mesh.test, blend: mesh.blend });
+        }
+      }
+      if (done % 8 === 0) await tick();
+    }
+    say('Rebuilt ' + models.length + ' prop meshes from ' + defs.size + ' distinct models');
+
+    const bundle = {
+      v: 2, map: name, spawn: m.spawn, yaw: m.yaw,
+      sky,
+      sky3d: m.sky3d ? { origin: m.sky3d.origin, scale: m.sky3d.scale, min: m.sky3d.min, max: m.sky3d.max } : null,
+      light, textures: texURLs, groups, models,
+      stats: { groups: groups.length, textures: texURLs.length, models: models.length, missing: missing.length, ents: ents.length }
+    };
+    $('bar').value = .97;
+    const json = JSON.stringify(bundle);
+    say('Bundle: ' + (json.length / 1048576).toFixed(1) + ' MB of JSON');
+    await tick();
+    const payload = b64(new TextEncoder().encode(json));
+    const runtime = document.getElementById('runtime').textContent;
+    const title = name + ' — rebuilt 1:1';
+    const html = '<!doctype html><html><head><meta charset="utf-8"><title>' + title + '</title><style>'
+      + 'html,body{margin:0;height:100%;overflow:hidden;background:#0b0f14;color:#e6edf3;font:13px system-ui,sans-serif}'
+      + 'canvas{display:block;width:100%;height:100%}'
+      + '#h{position:fixed;left:12px;top:10px;white-space:pre;text-shadow:0 0 4px #000;pointer-events:none;line-height:1.55}'
+      + '#l{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#0b0f14;font-size:15px}'
+      + '</style></head><body><canvas id="c"></canvas><div id="h"></div><div id="l">Rebuilding…</div>'
+      + '<script>window.__B="' + payload + '";<\/script><script>' + runtime + '<\/script></body></html>';
+    const size = new Blob([html]).size;
+    say('Standalone: ' + (size / 1048576).toFixed(1) + ' MB · ' + ((performance.now() - t0) / 1000).toFixed(1) + 's');
+    $('bar').value = 1;
+
+    const blob = new Blob([html], { type: 'text/html' });
+    const url = URL.createObjectURL(blob);
+    $('out').innerHTML = '<b class="ok">Build complete.</b> Surfaces, lightmap, materials, sky faces and prop models were rebuilt into one file.'
+      + '<div class="stat">map      ' + name + '</div>'
+      + '<div class="stat">surfaces ' + groups.length + '   textures ' + texURLs.length + (missing.length ? '   untextured ' + missing.length : '') + '</div>'
+      + '<div class="stat">props    ' + models.length + ' meshes from ' + defs.size + ' models (' + ents.length + ' entities)</div>'
+      + '<div class="stat">bundle   ' + (json.length / 1048576).toFixed(1) + ' MB → standalone ' + (size / 1048576).toFixed(1) + ' MB</div>'
+      + '<a class="btn" download="' + name + '.standalone.html" href="' + url + '">Download standalone</a>'
+      + '<a class="btn alt" target="_blank" rel="noopener" href="' + url + '">Open preview</a>'
+      + (size > 300 * 1048576 ? '<p class="warn">Large build — if the download fails, build a single map instead of the full folder.</p>' : '');
+  } catch (e) {
+    console.error(e);
+    say('Error: ' + e.message);
+    $('out').innerHTML = '<b class="warn">Build failed:</b> ' + e.message;
+  }
+}
+$('file').onchange = e => e.target.files[0] && build(e.target.files[0]);
+$('dir').onchange = e => {
+  const files = new Map();
+  for (const f of e.target.files) files.set((f.webkitRelativePath || f.name).toLowerCase(), f);
+  const key = [...files.keys()].find(p => /\/maps\/[^/]+\.bsp$/.test('/' + p));
+  if (!key) { say('Error: no maps/*.bsp in that folder. Pick the GarrysMod folder itself.'); return; }
+  build(files.get(key), files);
+};
+</script>
+</body>
+</html>
