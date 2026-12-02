@@ -111,14 +111,14 @@ function flyFrag(s,dt){
   t*=1-tr.frac;
   const n=tr.normal,into=dot(s.v,n),b=into<-60?1.45:1;
   s.v=s.v.map((v,k)=>v-n[k]*into*b);
-  if(n[2]>.7){const f=Math.max(0,1-6*dt);s.v[0]*=f;s.v[1]*=f;if(Math.abs(s.v[2])<30)s.v[2]=0;}
+  if(n[2]>.7){const f=Math.max(0,1-1.5*dt);s.v[0]*=f;s.v[1]*=f;if(Math.abs(s.v[2])<30)s.v[2]=0;}
   if(-into>90&&bounceSnd())sound(bounceSnd(),.5);
   // shove whatever it clanged off
   for(const c of crates){const v=sub(s.p,centre(c));if(Math.hypot(...v)<rad(c)+NR+6&&!c.frozen)c.v=add(c.v,unit(v),Math.min(400,-into)*.5);}
  }
- // roll to a stop once it sits on the floor
+ // roll to a stop, only once it is actually resting
  const gr=Walk.sweep(s.p,add(s.p,[0,0,-3]),NR*2,NR,NR,s);
- if(gr.normal&&gr.normal[2]>.7){s.v[2]=0;const f=Math.max(0,1-2*dt);s.v[0]*=f;s.v[1]*=f;}
+ if(gr.normal&&gr.normal[2]>.7&&Math.abs(s.v[2])<20){s.v[2]=0;const f=Math.max(0,1-.5*dt);s.v[0]*=f;s.v[1]*=f;}
 }
 function flyShots(dt){
  for(const s of shots){
