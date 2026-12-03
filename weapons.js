@@ -16,7 +16,7 @@ const LIST=[
  {name:'RPG',model:'v_rpg',type:'gun',rocket:true,clip:1,reserve:3,delay:1,spread:0,punch:.06,fire:'weapons/rpg/rocketfire1',empty:'weapons/pistol/pistol_empty'}];
 const MODES=['Remover','Duplicator','No Gravity','Weld','Rope','Elastic','Color'];
 const COLORS=[[1,.25,.25],[.3,1,.3],[.35,.5,1],[1,.9,.2],[1,.4,1],[.3,1,1]];
-let links=[],pending=null,shots=[],booms=[],tracers=[],fragDef=null;
+let links=[],pending=null,shots=[],booms=[],tracers=[],fragDef=null,shake=0;
 let mode=0,clip=null,beam=null,bolts=[],zoomed=false,screenTex;
 // tool gun screen, current mode
 function screen(){
@@ -86,8 +86,45 @@ function explode(p,dmg,radius){
  if(l<radius&&!Walk.ray(p,eye).normal)Walk.hurt(Math.round(dmg*(1-l/radius)));
  for(const c of crates){const v=sub(centre(c),p),d=Math.hypot(...v);if(d<radius&&!c.frozen)c.v=add(c.v,unit(v),700*(1-d/radius));}
  NPCs.blast(p,dmg,radius);
- const down=Walk.ray(p,add(p,[0,0,-40]));if(down.normal)mark(down,30);
- booms.push({p:[...p],t:.25,rays:Array.from({length:40},()=>unit([0,0,0].map(()=>Math.random()-.5)))});
+ const down=Walk.ray(p,add(p,[0,0,-60]));if(down.normal)mark(down,30);
+ // env_explosion: white core, fireball, smoke, dust ring
+ const rnd=()=>Math.random()-.5,parts=[];
+ parts.push({p:[...p],v:[0,0,20],s:18,g:340,t:0,life:.18,c:[1,.95,.75],a:1,add:1,tex:2,drag:3});
+ for(let i=0;i<6;i++){const d=unit([rnd(),rnd(),Math.random()*.5]);
+  parts.push({p:add(p,d,8),v:add([0,0,55],d,70+Math.random()*120),s:60+Math.random()*40,g:180+Math.random()*100,t:0,life:.4+Math.random()*.3,c:[1,.4+Math.random()*.25,.06],a:.8,add:1,tex:0,drag:1.8});}
+ for(let i=0;i<5;i++){const d=unit([rnd(),rnd(),Math.random()*.5]);
+  parts.push({p:add(p,d,10),v:add([0,0,80],d,60+Math.random()*110),s:50+Math.random()*30,g:170+Math.random()*80,t:0,life:.45+Math.random()*.3,c:[1,.42,.1],a:.75,add:0,tex:1,drag:1.7});}
+ for(let i=0;i<9;i++){const d=unit([rnd(),rnd(),Math.random()*.8]);
+  parts.push({p:add(p,d,16),v:add([0,0,50+Math.random()*60],d,40+Math.random()*110),s:60+Math.random()*40,g:180+Math.random()*120,t:0,life:1.2+Math.random()*1.1,c:[.22,.2,.18],a:.5,add:0,tex:1,drag:1.1});}
+ if(down.normal)for(let i=0;i<12;i++){const a=i/12*Math.PI*2,d=[Math.cos(a),Math.sin(a),.1];
+  parts.push({p:add(down.end,d,6),v:add([0,0,25],d,220+Math.random()*90),s:30,g:110+Math.random()*70,t:0,life:.6+Math.random()*.5,c:[.46,.42,.36],a:.4,add:0,tex:1,drag:2.2});}
+ booms.push({p:[...p],t:0,parts,rays:Array.from({length:40},()=>unit([0,0,0].map(()=>Math.random()-.5)))});
+ shake=Math.min(.09,shake+.075*Math.max(0,1-l/450));
+}
+// explosion sprites, all from the game files
+let fxPrg,fxBuf,fxTex=[];
+async function fxLoad(){
+ for(const n of ['sprites/orangeglow1','particles/smokey','sprites/hotglow']){
+  try{const m=await loadMaterial(index,n,texCache),i=m?.base;fxTex.push(i?texture(i.w,i.h,i.data,false):null);}catch(e){fxTex.push(null);}
+ }
+}
+function drawFx(m,R,U,dt){
+ if(!fxPrg||!fxTex.some(Boolean))return;
+ gl.useProgram(fxPrg.prg);gl.uniformMatrix4fv(fxPrg.m,false,m);gl.uniform3fv(fxPrg.R,R);gl.uniform3fv(fxPrg.U,U);gl.uniform1i(fxPrg.d,0);
+ attribs(1);gl.bindBuffer(gl.ARRAY_BUFFER,fxBuf);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
+ gl.enable(gl.BLEND);gl.depthMask(false);
+ for(const b of booms)for(const q of b.parts){
+  q.t+=dt;if(q.t>=q.life)continue;
+  q.p=add(q.p,q.v,dt);q.v=q.v.map(v=>v*Math.max(0,1-(q.drag||1.2)*dt));
+  const tex=fxTex[q.tex],k=q.t/q.life;if(!tex)continue;
+  const a=q.a*(1-k)*(1-k);if(a<=.003)continue;
+  const s=q.s+(q.g-q.s)*(1-Math.pow(1-k,2));
+  gl.bindTexture(gl.TEXTURE_2D,tex);gl.blendFunc(gl.SRC_ALPHA,q.add?gl.ONE:gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniform3fv(fxPrg.o,q.p);gl.uniform1f(fxPrg.s,s);gl.uniform4fv(fxPrg.c,[q.c[0],q.c[1],q.c[2],a]);
+  gl.drawArrays(gl.TRIANGLES,0,6);
+ }
+ booms=booms.filter(b=>b.parts.some(q=>q.t<q.life));
+ gl.disable(gl.BLEND);gl.depthMask(true);
 }
 // first bounce sound this install actually has
 let bounceName;
@@ -252,7 +289,10 @@ function shaders(){
  markPrg=program('attribute vec3 p;attribute vec2 u;uniform mat4 m;varying vec2 vu;void main(){vu=u;gl_Position=m*vec4(p,1.);}',
   'varying vec2 vu;void main(){float r=length(vu);if(r>1.)discard;gl_FragColor=vec4(.05,.04,.03,.8*(1.-r*r));}',['p','u'],['m']);
  linePrg=program('attribute vec3 p;uniform mat4 m;void main(){gl_Position=m*vec4(p,1.);}','uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}',['p'],['m','c']);
+ fxPrg=program('attribute vec2 p;uniform mat4 m;uniform vec3 o,R,U;uniform float s;varying vec2 vu;void main(){vu=p*.5+.5;gl_Position=m*vec4(o+(R*p.x+U*p.y)*s,1.);}',
+  'uniform sampler2D d;uniform vec4 c;varying vec2 vu;void main(){vec4 t=texture2D(d,vu);gl_FragColor=vec4(t.rgb*c.rgb,c.a*t.a);}',['p'],['m','d','o','R','U','s','c']);
  dyn=gl.createBuffer();
+ fxBuf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,fxBuf);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,-1,1,1,-1,1]),gl.STATIC_DRAW);
 }
 // densities guessed from surface material
 function buoyancy(surface='',path){
@@ -334,6 +374,7 @@ function toggleMenu(on=!shown){
 async function load(ix){
  index=ix;ready=false;errors=[];crates=[];marks=[];bolts=[];links=[];shots=[];booms=[];tracers=[];pending=null;beam=clip=null;held=null;defs.clear();texCache=new Map();sounds.clear();NPCs.clear();Vehicles.clear();
  if(!prg)shaders();audio=audio||new AudioContext();
+ if(!fxTex.length)await fxLoad();
  const cache=new Map();
  for(const w of LIST){w.m=null;
   for(const n of [w.model,w.alt].filter(Boolean))try{w.m=await model('models/weapons/'+n,cache,w.type==='tool'?screen():null);break;}catch(e){console.warn(e);}
@@ -472,7 +513,7 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
  eye=at;F=dir;
  if(alive&&!wasAlive){refill();select(0,true);}
  wasAlive=alive;if(!alive){held=null;left=clicked=zoomed=false;}
- punch*=Math.max(0,1-9*dt);cool-=dt;time+=dt;
+ punch*=Math.max(0,1-9*dt);shake*=Math.max(0,1-4*dt);cool-=dt;time+=dt;
  if(alive&&cur&&!shown&&!Vehicles.driving()){
   if(cur.shell&&reloading>0&&clicked&&cur.ammo)reloading=0; // firing interrupts shell reload
   if(reloading>0){reloading-=dt;if(reloading<=0){const n=Math.min(cur.shell?1:cur.clip,cur.clip-cur.ammo,cur.spare);cur.ammo+=n;cur.spare-=n;if(cur.shell)reload();}}
@@ -513,8 +554,10 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
  }
  drawLines(m,links.filter(l=>l.type!=='Weld').flatMap(l=>[...point(l.a),...point(l.b)]),[.55,.4,.2]);
  drawLines(m,shots.filter(s=>s.type!=='frag'||!fragDef).flatMap(s=>[...add(s.p,unit(s.v),s.type==='ball'?-60:-30),...s.p]),[1,.9,.5]);
- for(const b of booms){b.t-=dt;const r=(.3-b.t)*600;drawLines(m,b.rays.flatMap(d=>[...add(b.p,d,r*.4),...add(b.p,d,r)]),[1,.55,.1]);}
- booms=booms.filter(b=>b.t>0);
+ for(const b of booms){b.t+=dt;const r=Math.min(1,b.t/.3)*90;
+  if(b.t<.3)drawLines(m,b.rays.flatMap(d=>[...add(b.p,d,r*.35),...add(b.p,d,r)]),[1,.5,.15]);}
+ booms=booms.filter(b=>b.t<3&&(b.t<.3||b.parts.some(q=>q.t<q.life)));
+ drawFx(m,right,up,dt);
  drawLines(m,tracers.flatMap(t=>[...t.a,...t.b]),[1,.85,.4]);
  for(const t of tracers)t.t-=dt;tracers=tracers.filter(t=>t.t>0);
  const lines=bolts.flatMap(b=>[...add(b.p,b.dir,-24),...b.p]);
@@ -550,6 +593,6 @@ function drawLines(m,data,color){
  gl.bindBuffer(gl.ARRAY_BUFFER,dyn);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STREAM_DRAW);
  gl.vertexAttribPointer(0,3,gl.FLOAT,false,0,0);gl.drawArrays(gl.LINES,0,data.length/3);
 }
-return {load,frame,mouse,key,wheel,zoom:()=>zoomed,light:()=>flash,punch:()=>punch,error:()=>errors.join('\n'),
+return {load,frame,mouse,key,wheel,zoom:()=>zoomed,light:()=>flash,punch:()=>punch+shake*(Math.sin(time*97)*.65+Math.sin(time*53)*.35),error:()=>errors.join('\n'),
  env:{model:(n,want)=>model(n,texCache,null,want),tracer:(a,b)=>tracers.push({a:[...a],b:[...b],t:.06}),skin,vertices,sound,fail:m=>errors.push(m),get crates(){return crates;},get eye(){return eye;},get F(){return F;}}};
 })();
