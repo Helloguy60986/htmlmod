@@ -98,7 +98,7 @@ function explode(p,dmg,radius){
   parts.push({p:add(p,d,16),v:add([0,0,50+Math.random()*60],d,40+Math.random()*110),s:60+Math.random()*40,g:180+Math.random()*120,t:0,life:1.2+Math.random()*1.1,c:[.22,.2,.18],a:.5,add:0,tex:1,drag:1.1});}
  if(down.normal)for(let i=0;i<12;i++){const a=i/12*Math.PI*2,d=[Math.cos(a),Math.sin(a),.1];
   parts.push({p:add(down.end,d,6),v:add([0,0,25],d,220+Math.random()*90),s:30,g:110+Math.random()*70,t:0,life:.6+Math.random()*.5,c:[.46,.42,.36],a:.4,add:0,tex:1,drag:2.2});}
- booms.push({p:[...p],t:0,parts,rays:Array.from({length:40},()=>unit([0,0,0].map(()=>Math.random()-.5)))});
+ booms.push({p:[...p],t:0,parts});
  shake=Math.min(.09,shake+.075*Math.max(0,1-l/450));
 }
 // explosion sprites, all from the game files
@@ -554,9 +554,8 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
  }
  drawLines(m,links.filter(l=>l.type!=='Weld').flatMap(l=>[...point(l.a),...point(l.b)]),[.55,.4,.2]);
  drawLines(m,shots.filter(s=>s.type!=='frag'||!fragDef).flatMap(s=>[...add(s.p,unit(s.v),s.type==='ball'?-60:-30),...s.p]),[1,.9,.5]);
- for(const b of booms){b.t+=dt;const r=Math.min(1,b.t/.3)*90;
-  if(b.t<.3)drawLines(m,b.rays.flatMap(d=>[...add(b.p,d,r*.35),...add(b.p,d,r)]),[1,.5,.15]);}
- booms=booms.filter(b=>b.t<3&&(b.t<.3||b.parts.some(q=>q.t<q.life)));
+ for(const b of booms)b.t+=dt;
+ booms=booms.filter(b=>b.t<3&&b.parts.some(q=>q.t<q.life));
  drawFx(m,right,up,dt);
  drawLines(m,tracers.flatMap(t=>[...t.a,...t.b]),[1,.85,.4]);
  for(const t of tracers)t.t-=dt;tracers=tracers.filter(t=>t.t>0);
