@@ -139,6 +139,11 @@ const NR=3;
 function flyFrag(s,dt){
  s.life-=dt;
  if(s.life<=0){explode(add(s.p,[0,0,NR]),125,250);return;}
+ // same puff trail as the rocket
+ s.tr=(s.tr||0)+dt;
+ if(s.tr>.03&&Math.hypot(...s.v)>80){s.tr=0;
+  puffs.push({p:[...s.p],v:[(Math.random()-.5)*20,(Math.random()-.5)*20,15+Math.random()*25],s:10,g:55,t:0,life:.6,c:[.6,.58,.55],a:.28,add:0,tex:1,drag:1.4});
+  if(puffs.length>240)puffs.shift();}
  s.v[2]-=600*dt;
  if(Walk.inWater(s.p))s.v=s.v.map(v=>v*Math.max(0,1-3*dt));
  s.a=(s.a||0)+Math.hypot(...s.v)*dt/(NR*2);
