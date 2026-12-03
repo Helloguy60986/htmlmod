@@ -327,6 +327,29 @@ async function loadProp(path,still){
  const def={buoy:buoyancy(m.surface,path),meshes:m.meshes,wx:Math.max(1,(max[0]-min[0])/2),wy:Math.max(1,(max[1]-min[1])/2),h:Math.max(1,max[2]-min[2])};
  defs.set(path,def);return def;
 }
+// gmod style spawn tabs, name first then folder
+const CATS=[
+ ['Explosives',/explos|bomb|grenade|propane|oxygen|oxygentank|gas_?can|canister|_mine|mine0|dynamite|\btnt|warhead|fuel|rocket|missile|ammo|flare/],
+ ['Vehicles',/wheel|tyre|tire|engine|seat|chassis|\bcar|truck|airboat|jeep|\bapc|bicycle|motorbike/],
+ ['Doors',/door|gate|hatch|elevator/],
+ ['Food',/melon|pumpkin|orange|banana|apple|food|bread|milk|hotdog|burger/],
+ ['Furniture',/chair|table|desk|sofa|couch|shelf|cabinet|\bbed|stool|bench|drawer|fridge|oven|sink|toilet|bathtub|lamp/],
+ ['Nature',/tree|bush|plant|flower|grass|\blog|stump|coral|fern|\brock(?!et)|cliff|stone|dirt|sand/],
+ ['Devices',/computer|console|terminal|monitor|screen|radio|phone|button|switch|generator|battery|antenna|satellite|robot|machine|camera/],
+ ['Mechanical',/gear|pinion|bevel|robotic|servo|motor|piston|hydraulic|cog/],
+ ['Industrial',/pipe|valve|pump|girder|truss|beam|conveyor|boiler|\btank|silo|chimney|scaffold|crane|steel|i_beam/],
+ ['Building',/crate|plank|wood|block|brick|concrete|wall|floor|ceiling|roof|stairs|ladder|window|frame|barrel|drum|pallet|sheet|metalbox|column|pillar|rail|fence|plate|tube|cube|triangle|panel/],
+ ['Fun & Games',/ball|toy|dice|card|balloon|bumper|slide|swing|track|coaster|jet|propeller|wing/]];
+const FOLDERS=[[/props_phx|phxtended|xqm/,'Fun & Games'],[/hunter|props_wasteland|props_junk/,'Building'],[/mechanics/,'Mechanical'],
+ [/props_c17|props_docks|props_industrial/,'Industrial'],[/props_foliage/,'Nature'],[/props_doors/,'Doors'],
+ [/props_combine|props_lab|citizen_tech|props_office/,'Devices'],[/food/,'Food']];
+const ORDER=['Building','Explosives','Fun & Games','Furniture','Doors','Devices','Mechanical','Industrial','Vehicles','Nature','Food','Other'];
+function catOf(path,name){
+ const s=path+' '+name.toLowerCase();
+ for(const [c,r] of CATS)if(r.test(s))return c;
+ for(const [r,c] of FOLDERS)if(r.test(path))return c;
+ return 'Other';
+}
 // props with all 3 model files
 function buildProps(){
  props=[];
@@ -334,7 +357,7 @@ function buildProps(){
   const m=k.match(/^(models\/((?:props[^/]*|items|hunter|phxtended|xqm|mechanics|nature|food|cranes))\/(.+))\.mdl$/);
   if(!m||m[3].includes('gib'))continue;
   if(!index.has(m[1]+'.vvd')||!index.has(m[1]+'.dx90.vtx'))continue;
-  props.push({path:m[1],cat:m[2],name:m[3]});
+  props.push({path:m[1],cat:catOf(m[1],m[3]),name:m[3]});
  }
  props.sort((a,b)=>a.cat<b.cat?-1:a.cat>b.cat?1:a.name<b.name?-1:a.name>b.name?1:0);
 }
@@ -362,7 +385,8 @@ function render(){
   g.replaceChildren(...NPCs.list().filter(n=>n.name.toLowerCase().includes(query)).map(n=>{const b=document.createElement('button');b.textContent=n.name;b.title=n.id;b.onclick=()=>{toggleMenu(false);NPCs.spawn(n.id);};return b;}));
   return;}
  for(const p of props)cats.set(p.cat,(cats.get(p.cat)||0)+1);
- c.replaceChildren(...[['all',props.length],...cats].map(([k,n])=>{const d=document.createElement('div');d.textContent=k+' ('+n+')';if(k===cat)d.className='on';d.onclick=()=>{cat=k;render();};return d;}));
+ const rank=k=>{const i=ORDER.indexOf(k);return i<0?ORDER.length:i;};
+ c.replaceChildren(...[['all',props.length],...cats].sort((a,b)=>rank(a[0])-rank(b[0])).map(([k,n])=>{const d=document.createElement('div');d.textContent=k+' ('+n+')';if(k===cat)d.className='on';d.onclick=()=>{cat=k;render();};return d;}));
  const list=props.filter(p=>(cat==='all'||p.cat===cat)&&p.path.includes(query)).slice(0,800);
  if(!list.length){g.textContent=props.length?'No matches.':'No props found. Load the GarrysMod folder.';return;}
  g.replaceChildren(...list.map(p=>{const b=document.createElement('button');b.textContent=p.name;b.title=p.path;b.onclick=()=>{toggleMenu(false);spawn(p.path);};return b;}));
