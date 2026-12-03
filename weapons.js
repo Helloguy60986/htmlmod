@@ -172,7 +172,7 @@ function flyShots(dt){
   if(s.type==='rocket'&&cur?.rocket){ // laser guided while the RPG is out
    const aim=Walk.ray(eye,add(eye,F,8192)).end;s.v=unit(add(unit(s.v),unit(sub(aim,s.p)),Math.min(1,6*dt))).map(x=>x*1500);}
   if(s.type==='rocket'){
-   const d=unit(s.v);s.a=Math.acos(Math.max(-1,Math.min(1,d[0])));s.ax=Math.abs(d[0])>.999?[0,0,1]:unit(cross([1,0,0],d));
+   const d=unit(s.v);s.a=Math.acos(Math.max(-1,Math.min(1,d[1])));s.ax=Math.abs(d[1])>.999?[1,0,0]:unit(cross([0,1,0],d));
    s.tr=(s.tr||0)+dt;
    if(s.tr>.02&&s.life>0){s.tr=0;puffs.push({p:add(s.p,unit(s.v),-45),v:[(Math.random()-.5)*25,(Math.random()-.5)*25,20+Math.random()*35],s:12,g:70,t:0,life:.7,c:[.55,.52,.48],a:.3,add:0,tex:1,drag:1.5});if(puffs.length>240)puffs.shift();}
   }
@@ -395,7 +395,7 @@ async function load(ix){
  buildProps();
  try{fragDef=await loadProp('models/weapons/w_grenade');}catch(e){fragDef=null;console.warn(e);}
  rocketDef=null;
- for(const n of ['models/props_phx/rocket1','models/weapons/w_missile','models/weapons/w_missile_closed'])try{rocketDef=await loadProp(n,true);break;}catch(e){}
+ for(const n of ['models/props_phx/ww2bomb','models/weapons/w_missile','models/weapons/w_missile_closed'])try{rocketDef=await loadProp(n,true);break;}catch(e){}
  if(!rocketDef)console.warn('no rocket model');
  ready=true;refill();select(0,true);
 }
