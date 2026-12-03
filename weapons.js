@@ -16,7 +16,7 @@ const LIST=[
  {name:'RPG',model:'v_rpg',type:'gun',rocket:true,clip:1,reserve:3,delay:1,spread:0,punch:.06,fire:'weapons/rpg/rocketfire1',empty:'weapons/pistol/pistol_empty'}];
 const MODES=['Remover','Duplicator','No Gravity','Weld','Rope','Elastic','Color'];
 const COLORS=[[1,.25,.25],[.3,1,.3],[.35,.5,1],[1,.9,.2],[1,.4,1],[.3,1,1]];
-let links=[],pending=null,shots=[],booms=[],tracers=[],fragDef=null,shake=0;
+let links=[],pending=null,shots=[],booms=[],puffs=[],tracers=[],fragDef=null,rocketDef=null,shake=0;
 let mode=0,clip=null,beam=null,bolts=[],zoomed=false,screenTex;
 // tool gun screen, current mode
 function screen(){
@@ -113,17 +113,19 @@ function drawFx(m,R,U,dt){
  gl.useProgram(fxPrg.prg);gl.uniformMatrix4fv(fxPrg.m,false,m);gl.uniform3fv(fxPrg.R,R);gl.uniform3fv(fxPrg.U,U);gl.uniform1i(fxPrg.d,0);
  attribs(1);gl.bindBuffer(gl.ARRAY_BUFFER,fxBuf);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
  gl.enable(gl.BLEND);gl.depthMask(false);
- for(const b of booms)for(const q of b.parts){
-  q.t+=dt;if(q.t>=q.life)continue;
+ const one=q=>{
+  q.t+=dt;if(q.t>=q.life)return;
   q.p=add(q.p,q.v,dt);q.v=q.v.map(v=>v*Math.max(0,1-(q.drag||1.2)*dt));
-  const tex=fxTex[q.tex],k=q.t/q.life;if(!tex)continue;
-  const a=q.a*(1-k)*(1-k);if(a<=.003)continue;
+  const tex=fxTex[q.tex],k=q.t/q.life;if(!tex)return;
+  const a=q.a*(1-k)*(1-k);if(a<=.003)return;
   const s=q.s+(q.g-q.s)*(1-Math.pow(1-k,2));
   gl.bindTexture(gl.TEXTURE_2D,tex);gl.blendFunc(gl.SRC_ALPHA,q.add?gl.ONE:gl.ONE_MINUS_SRC_ALPHA);
   gl.uniform3fv(fxPrg.o,q.p);gl.uniform1f(fxPrg.s,s);gl.uniform4fv(fxPrg.c,[q.c[0],q.c[1],q.c[2],a]);
   gl.drawArrays(gl.TRIANGLES,0,6);
- }
- booms=booms.filter(b=>b.parts.some(q=>q.t<q.life));
+ };
+ for(const b of booms)for(const q of b.parts)one(q);
+ for(const q of puffs)one(q);
+ booms=booms.filter(b=>b.parts.some(q=>q.t<q.life));puffs=puffs.filter(q=>q.t<q.life);
  gl.disable(gl.BLEND);gl.depthMask(true);
 }
 // first bounce sound this install actually has
@@ -164,6 +166,11 @@ function flyShots(dt){
   if(s.type==='smg')s.v[2]-=400*dt;
   if(s.type==='rocket'&&cur?.rocket){ // laser guided while the RPG is out
    const aim=Walk.ray(eye,add(eye,F,8192)).end;s.v=unit(add(unit(s.v),unit(sub(aim,s.p)),Math.min(1,6*dt))).map(x=>x*1500);}
+  if(s.type==='rocket'){
+   const d=unit(s.v);s.a=Math.acos(Math.max(-1,Math.min(1,d[0])));s.ax=Math.abs(d[0])>.999?[0,0,1]:unit(cross([1,0,0],d));
+   s.tr=(s.tr||0)+dt;
+   if(s.tr>.02&&s.life>0){s.tr=0;puffs.push({p:add(s.p,unit(s.v),-45),v:[(Math.random()-.5)*25,(Math.random()-.5)*25,20+Math.random()*35],s:12,g:70,t:0,life:.7,c:[.55,.52,.48],a:.3,add:0,tex:1,drag:1.5});if(puffs.length>240)puffs.shift();}
+  }
   const to=add(s.p,s.v,dt);
   if(s.type==='ball'&&NPCs.shoot(s.p,unit(s.v),Math.hypot(...sub(to,s.p))+16,1000))sound('weapons/physcannon/energy_disintegrate4',.6);
   const tr=Walk.sweep(add(s.p,[0,0,-2]),add(to,[0,0,-2]),4,2,2,s),contact=s.type==='rocket'||s.type==='smg';
@@ -302,11 +309,12 @@ function buoyancy(surface='',path){
  return Math.min(3,1000/density);
 }
 // load + cache a prop, eg models/props_junk/wood_crate001a
-async function loadProp(path){
+async function loadProp(path,still){
  if(defs.has(path))return defs.get(path);
  const m=await model(path,texCache);
- if(!m.seqs.length||!m.meshes.length)throw Error('empty model '+path);
- const mats=skin(m,m.seqs[0],0),min=[1e9,1e9,1e9],max=[-1e9,-1e9,-1e9];
+ if((!m.seqs.length&&!still)||!m.meshes.length)throw Error('empty model '+path);
+ const I=new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);
+ const mats=m.seqs.length?skin(m,m.seqs[0],0):m.bones.map(()=>I),min=[1e9,1e9,1e9],max=[-1e9,-1e9,-1e9];
  for(const mesh of m.meshes){const d=vertices(mesh,mats);for(let i=0;i<d.length;i+=8)for(let k=0;k<3;k++){min[k]=Math.min(min[k],d[i+k]);max[k]=Math.max(max[k],d[i+k]);}}
  for(const mesh of m.meshes){const d=mesh.data;
   for(let i=0;i<d.length;i+=8){d[i]-=(min[0]+max[0])/2;d[i+1]-=(min[1]+max[1])/2;d[i+2]-=min[2];}
@@ -372,7 +380,7 @@ function toggleMenu(on=!shown){
  else{menu.querySelector('input').blur();try{document.getElementById('c').requestPointerLock();}catch(e){}}
 }
 async function load(ix){
- index=ix;ready=false;errors=[];crates=[];marks=[];bolts=[];links=[];shots=[];booms=[];tracers=[];pending=null;beam=clip=null;held=null;defs.clear();texCache=new Map();sounds.clear();NPCs.clear();Vehicles.clear();
+ index=ix;ready=false;errors=[];crates=[];marks=[];bolts=[];links=[];shots=[];booms=[];puffs=[];tracers=[];pending=null;beam=clip=null;held=null;defs.clear();texCache=new Map();sounds.clear();NPCs.clear();Vehicles.clear();
  if(!prg)shaders();audio=audio||new AudioContext();
  if(!fxTex.length)await fxLoad();
  const cache=new Map();
@@ -381,6 +389,9 @@ async function load(ix){
   if(!w.m)errors.push(w.name+' did not load');}
  buildProps();
  try{fragDef=await loadProp('models/weapons/w_grenade');}catch(e){fragDef=null;console.warn(e);}
+ rocketDef=null;
+ for(const n of ['models/props_phx/rocket1','models/weapons/w_missile','models/weapons/w_missile_closed'])try{rocketDef=await loadProp(n,true);break;}catch(e){}
+ if(!rocketDef)console.warn('no rocket model');
  ready=true;refill();select(0,true);
 }
 function refill(){for(const w of LIST)if(w.type==='gun'){w.ammo=w.clip;w.spare=w.reserve;if(w.second==='smg'||w.second==='ball')w.nades=3;}}
@@ -531,10 +542,10 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
  lastEye=[...at];
  physics(dt);solve(dt);flyBolts(dt);flyShots(dt);
  gl.activeTexture(gl.TEXTURE0);
- const nades=fragDef?shots.filter(s=>s.type==='frag'):[];
- if(crates.length||nades.length){
+ const nades=fragDef?shots.filter(s=>s.type==='frag'):[],rockets=rocketDef?shots.filter(s=>s.type==='rocket'):[];
+ if(crates.length||nades.length||rockets.length){
   gl.useProgram(propPrg.prg);gl.uniformMatrix4fv(propPrg.m,false,m);gl.uniform1i(propPrg.d,0);gl.uniform1f(propPrg.fOn,flash?1:0);gl.uniform3fv(propPrg.fPos,eye);gl.uniform3fv(propPrg.fDir,F);attribs(3);
-  const items=[...crates,...nades.map(s=>({def:fragDef,p:s.p,ang:s.a,ax:s.ax}))];
+  const items=[...crates,...nades.map(s=>({def:fragDef,p:s.p,ang:s.a,ax:s.ax})),...rockets.map(s=>{const M=spinMat(s.ax||[0,0,1],s.a||0),h=rocketDef.h/2;return {def:rocketDef,p:add(s.p,[M[6]*h,M[7]*h,M[8]*h],-1),ang:s.a,ax:s.ax};})];
   for(const d of new Set(items.map(c=>c.def)))for(const mesh of d.meshes){
    gl.bindBuffer(gl.ARRAY_BUFFER,mesh.buf);layout();gl.bindTexture(gl.TEXTURE_2D,mesh.tex);gl.uniform1f(propPrg.test,mesh.test?1:0);
    for(const c of items)if(c.def===d){gl.uniform3fv(propPrg.o,c.p);gl.uniform3fv(propPrg.tint,c.color||[1,1,1]);gl.uniformMatrix3fv(propPrg.r,false,c.ang?spinMat(c.ax,c.ang):I3);gl.drawArrays(gl.TRIANGLES,0,mesh.verts.length);}}
@@ -553,7 +564,7 @@ function frame(dt,at,dir,right,up,m,W,H,alive){
   drawLines(m,[...from,...centre(held)],[.4,.8,1]);
  }
  drawLines(m,links.filter(l=>l.type!=='Weld').flatMap(l=>[...point(l.a),...point(l.b)]),[.55,.4,.2]);
- drawLines(m,shots.filter(s=>s.type!=='frag'||!fragDef).flatMap(s=>[...add(s.p,unit(s.v),s.type==='ball'?-60:-30),...s.p]),[1,.9,.5]);
+ drawLines(m,shots.filter(s=>(s.type!=='frag'||!fragDef)&&(s.type!=='rocket'||!rocketDef)).flatMap(s=>[...add(s.p,unit(s.v),s.type==='ball'?-60:-30),...s.p]),[1,.9,.5]);
  for(const b of booms)b.t+=dt;
  booms=booms.filter(b=>b.t<3&&b.parts.some(q=>q.t<q.life));
  drawFx(m,right,up,dt);
